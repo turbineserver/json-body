@@ -1,0 +1,151 @@
+module tests
+
+// `Json[T]` on its own: read from a request as `Input` says, a body of another type answered `415`
+// and one that is empty, not JSON or not a `T` answered `400` with a refusal saying what is wrong and
+// where; answered as `Reply` says, `200` unless another status is given, of the type
+// `application/json; charset=utf-8`.
+import avin.net.http.{Response, ServerRequest}
+import dev.turbineserver.json_body.{Json, jsonContentType, jsonReply}
+import dev.turbineserver.turbine.{FromBody, Input, Reply, Source}
+
+// What `r` reads as, as an `A`.
+readAs[A: Input](r: ServerRequest) -> Result[A, Response] = A.read(r, "")
+
+// What an `A` is read from.
+sourceOf[A: Input]() -> Source = A.source()
+
+// The response a body that does not read as a `NewUser` is answered with, trapping where it reads.
+refusedAs(r: ServerRequest) -> Response = readAs[Json[NewUser]](r) match
+  Ok(u) -> fail(s"read as ${u.value}")
+  Err(answer) -> answer
+
+// The refusal of `body`, sent as JSON, read as a `NewUser`: its status, detail and path.
+refused(body: string) -> string
+  val answer = refusedAs(carrying("POST", "/", body))
+  val why = refusal(answer)
+  s"${answer.status} ${why.error}: ${why.detail} at ${why.path.getOrElse("-")}"
+
+@test("a `Json` input is read from the body")
+readsFromTheBody()
+  assertEq(sourceOf[Json[NewUser]]() == FromBody, true)
+  val read = readAs[Json[NewUser]](carrying("POST", "/", "{\"name\": \"Ada\", \"email\": \"ada@example.com\"}"))
+  assertEq(read.ok.map(u -> s"${u.value.name} ${u.value.email} ${u.status}"), Some("Ada ada@example.com 200"))
+
+@test("fields are read in any order and a key no field has is skipped")
+anyOrder()
+  val read = readAs[Json[NewUser]](carrying("POST", "/", "{\"extra\": [1, {}], \"email\": \"e\", \"name\": \"n\"}"))
+  assertEq(read.ok.map(u -> s"${u.value.name} ${u.value.email}"), Some("n e"))
+
+@test("a `Content-Type` carrying parameters, or written in another case, is JSON's")
+parametersAndCase()
+  val body = "{\"name\": \"a\", \"email\": \"b\"}"
+  for t in ["application/json; charset=utf-8", "application/json;charset=UTF-8", "Application/JSON"]
+    assertEq(readAs[Json[NewUser]](carrying("POST", "/", body, Some(t))).ok.map(u -> u.value.name), Some("a"))
+
+@test("a type `application/…+json` is JSON's")
+suffixedTypes()
+  val body = "{\"name\": \"a\", \"email\": \"b\"}"
+  for t in ["application/merge-patch+json", "application/vnd.example+json; charset=utf-8"]
+    assertEq(readAs[Json[NewUser]](carrying("POST", "/", body, Some(t))).ok.map(u -> u.value.name), Some("a"))
+
+@test("another `Content-Type` is answered `415` naming it")
+otherType()
+  val answer = refusedAs(carrying("POST", "/", "{\"name\": \"a\", \"email\": \"b\"}", Some("text/plain")))
+  assertEq(answer.status, 415)
+  val why = refusal(answer)
+  assertEq(s"${why.error}: ${why.detail}", "unsupported media type: expected application/json, found text/plain")
+  for t in ["application/jsonx", "text/json", "application/json-seq", "application/xml+jsonish"]
+    assertEq(refusedAs(carrying("POST", "/", "{}", Some(t))).status, 415)
+
+@test("no `Content-Type` is answered `415`")
+noType()
+  val answer = refusedAs(carrying("POST", "/", "{\"name\": \"a\", \"email\": \"b\"}", None))
+  assertEq(answer.status, 415)
+  assertEq(refusal(answer).detail, "expected application/json, found no Content-Type")
+
+@test("the type is judged before the body: an empty body of another type is `415`")
+typeBeforeBody()
+  assertEq(refusedAs(carrying("POST", "/", "", Some("text/plain"))).status, 415)
+  assertEq(refusedAs(carrying("POST", "/", "", None)).status, 415)
+
+@test("an empty body is answered `400`")
+emptyBody()
+  assertEq(refused(""), "400 invalid JSON body: the body is empty at -")
+
+@test("a body of only white space is answered `400`")
+blankBody()
+  assertEq(refused("  \n"), "400 invalid JSON body: unexpected end of text where a value was expected at -")
+
+@test("a body that is not JSON is answered `400` saying where")
+malformed()
+  val answer = refusedAs(carrying("POST", "/", "{\"name\": \"a\",\n \"email\" \"b\"}"))
+  assertEq(answer.status, 400)
+  assertEq(answer.header("Content-Type").exists(t -> t.startsWith("application/json")), true)
+  val why = refusal(answer)
+  assertEq(why.error, "invalid JSON body")
+  assertEq(why.line, Some(long(2)))
+  assertEq(why.column.isDefined, true)
+  assertEq(
+    refused("{\"name\": \"a\", \"email\": \"b\"").startsWith("400 invalid JSON body: unexpected end of text"),
+    true
+  )
+  assertEq(refused("{\"name\": \"a\", \"email\": \"b\"} {}").startsWith("400 invalid JSON body: "), true)
+
+@test("a field of the wrong type is answered `400` naming its path")
+wrongFieldType()
+  assertEq(
+    refused("{\"name\": 1, \"email\": \"b\"}"),
+    "400 invalid JSON body: expected a string, found a number at name"
+  )
+
+@test("a missing field is answered `400` naming it")
+missingField()
+  assertEq(refused("{\"name\": \"a\"}").startsWith("400 invalid JSON body: missing field \"email\""), true)
+
+@test("a value that is not an object is answered `400`")
+notAnObject()
+  assertEq(refused("[1, 2]").startsWith("400 invalid JSON body: "), true)
+  assertEq(refused("null").startsWith("400 invalid JSON body: "), true)
+
+@test("nested data and vectors are read, and a fault inside them names its path")
+nested()
+  val text = "{\"customer\": \"c\", \"ship\": {\"street\": \"s\", \"city\": \"t\"}, \"stops\": [{\"street\": \"u\", \"city\": \"v\"}], \"counts\": [1, 2, 3]}"
+  val read = readAs[Json[Order]](carrying("POST", "/", text))
+  assertEq(
+    read.ok.map(o -> s"${o.value.ship.city} ${o.value.stops.map(s -> s.street)} ${o.value.counts}"),
+    Some("t [u] [1, 2, 3]")
+  )
+  val bad = "{\"customer\": \"c\", \"ship\": {\"street\": \"s\", \"city\": \"t\"}, \"stops\": [{\"street\": \"u\", \"city\": \"v\"}, {\"street\": \"w\", \"city\": 5}], \"counts\": []}"
+  val why = refusal(readAs[Json[Order]](carrying("POST", "/", bad)).err.get)
+  assertEq(why.path, Some("stops[1].city"))
+  val badCount = "{\"customer\": \"c\", \"ship\": {\"street\": \"s\", \"city\": \"t\"}, \"stops\": [], \"counts\": [1, \"x\"]}"
+  assertEq(refusal(readAs[Json[Order]](carrying("POST", "/", badCount)).err.get).path, Some("counts[1]"))
+
+@test("a `Json` reply is `200` with the value as compact JSON of the type `application/json; charset=utf-8`")
+replies()
+  assertEq(show(Json(User(1, "Ada")).toReply()), "200 application/json; charset=utf-8 {\"id\":1,\"name\":\"Ada\"}")
+  assertEq(jsonContentType, "application/json; charset=utf-8")
+  assertEq(Json(User(1, "Ada")).toReply().headers.filter(h -> h.0 == "Content-Type").size, 1)
+
+@test("a `Json` reply answers the status it is given")
+customStatus()
+  assertEq(
+    show(Json(User(2, "B"), status = 201).toReply()),
+    "201 application/json; charset=utf-8 {\"id\":2,\"name\":\"B\"}"
+  )
+  assertEq(Json(User(2, "B"), 202).toReply().reason, "Accepted")
+  assertEq(show(jsonReply(409, User(3, "C"))), "409 application/json; charset=utf-8 {\"id\":3,\"name\":\"C\"}")
+
+@test("a reply of nested data and vectors, and of a vector itself")
+nestedReplies()
+  val order = Order("c", Address("s", "t"), [Address("u", "v")], [1, 2])
+  assertEq(
+    Json(order).toReply().text,
+    "{\"customer\":\"c\",\"ship\":{\"street\":\"s\",\"city\":\"t\"},\"stops\":[{\"street\":\"u\",\"city\":\"v\"}],\"counts\":[1,2]}"
+  )
+  assertEq(Json([User(1, "a"), User(2, "b")]).toReply().text, "[{\"id\":1,\"name\":\"a\"},{\"id\":2,\"name\":\"b\"}]")
+
+@test("a value read from a request answers as itself")
+readThenAnswered()
+  val read = readAs[Json[Address]](carrying("POST", "/", "{\"street\": \"s\", \"city\": \"t\"}")).ok.get
+  assertEq(show(read.toReply()), "200 application/json; charset=utf-8 {\"street\":\"s\",\"city\":\"t\"}")

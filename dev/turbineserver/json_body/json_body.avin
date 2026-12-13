@@ -1,0 +1,45 @@
+module dev.turbineserver.json_body
+
+// JSON request bodies and JSON replies for turbine's typed handlers. `Json[T]` is a body input where
+// `T` has a JSON decoder, and a reply where it has an encoder:
+//
+//   post("/users", (u: Json[NewUser]) -> Json(User(1, u.value.name), status = 201))
+//
+// As an input it reads the request's body: a `Content-Type` that is not JSON's is answered `415`, and
+// a body that is empty, is not JSON or is not a value of `T` is answered `400`, each with a JSON
+// object saying what is wrong. As a reply it is its `status`, `200` unless given, with `value` encoded
+// as compact JSON of the type `application/json; charset=utf-8`.
+
+import avin.net.http.{Response, ServerRequest}
+import dev.avinlang.json
+import dev.avinlang.json.{JsonDecoder, JsonEncoder, JsonError}
+import dev.avinlang.json.http.{BodyError, isJsonType, Malformed, UnsupportedType}
+import dev.turbineserver.turbine.{FromBody, Input, Reply, Source}
+
+// A value read from a request's body as JSON, or answered as JSON with `status`. The status of a value
+// read from a request is `200`, so a handler may answer the value it was given.
+data Json[T](value: T, status: int = 200)
+
+// The content type of every reply.
+val jsonContentType = "application/json; charset=utf-8"
+
+// `value` encoded as compact JSON, answered with `status` and the type `application/json;
+// charset=utf-8`.
+jsonReply[T: JsonEncoder](status: int, value: T) -> Response =
+  Response.bytes(status, json.encode(value).utf8, jsonContentType)
+
+// Why the body of `r` is not a `T`, or the `T` it is: a `Content-Type` that is not JSON's, an empty
+// body, or the decoder's error with the path to the value at fault.
+bodyOf[T: JsonDecoder](r: ServerRequest) -> Result[T, BodyError]
+  val contentType = r.header("Content-Type")
+  if !contentType.exists(t -> isJsonType(t)) then return Err(UnsupportedType(contentType))
+  if r.body.length == 0 then return Err(Malformed(JsonError("the body is empty", 1, 1, 0)))
+  json.decode[T](r.body).mapErr(e -> Malformed(e))
+
+impl[T: JsonDecoder] Input for Json[T]
+  static source() -> Source = FromBody
+  static read(r: ServerRequest, param: string) -> Result[Json[T], Response] =
+    bodyOf[T](r).map(v -> Json(v)).mapErr(e -> e.response)
+
+impl[T: JsonEncoder] Reply for Json[T]
+  toReply() -> Response = jsonReply(status, value)

@@ -1,0 +1,118 @@
+module tests
+
+// The README's examples: the router of a `POST`, a `PUT` beside a path input and a `GET`, answered as
+// the README says; the same route built; the request rules table, row by row; the refusals as the
+// README shows them; defaults and skipped keys; replies, another status, `jsonReply`; and a `Result`
+// with an error of its own status. `NewUser` and `User` are the README's, in `support.avin`; the
+// middleware claim is tested in `turbine.avin`.
+import avin.net.http.Response
+import dev.avinlang.json.JsonDecoder
+import dev.turbineserver.json_body.{Json, jsonReply}
+import dev.turbineserver.turbine.{get, post, put, Reply, router}
+
+val readmeApi = router
+  post("/users", (u: Json[NewUser]) -> Json(User(1, u.value.name), status = 201))
+  put("/users/:id", (id: long, u: Json[NewUser]) -> Json(User(id, u.value.name)))
+  get("/users/:id", (id: long) -> Json(User(id, "someone")))
+
+val readmeBuilt = router().post("/users", (u: Json[NewUser]) -> Json(User(1, u.value.name), status = 201))
+
+data ReadmeTaken(name: string)
+
+impl Reply for ReadmeTaken
+  toReply() -> Response = Response.text(409, s"$name is taken\n")
+
+readmeSignUp(u: NewUser) -> Result[Json[User], ReadmeTaken] =
+  if u.name == "root" then Err(ReadmeTaken(u.name)) else Ok(Json(User(5, u.name), status = 201))
+
+val readmeSignups = router
+  post("/signups", (u: Json[NewUser]) -> readmeSignUp(u.value))
+
+val readmeAda = "{\"name\": \"Ada\", \"email\": \"ada@example.com\"}"
+
+@test("README: the router answers a `POST`, a `PUT` beside a path input and a `GET` as JSON")
+readmeRouter()
+  val table = compiled(readmeApi)
+  assertEq(
+    show(table.handle(carrying("POST", "/users", readmeAda))),
+    "201 application/json; charset=utf-8 {\"id\":1,\"name\":\"Ada\"}"
+  )
+  assertEq(table.handle(carrying("PUT", "/users/4", readmeAda)).text, "{\"id\":4,\"name\":\"Ada\"}")
+  assertEq(table.handle(carrying("GET", "/users/4", "", None)).text, "{\"id\":4,\"name\":\"someone\"}")
+  assertEq(
+    show(compiled(readmeBuilt).handle(carrying("POST", "/users", readmeAda))),
+    show(table.handle(carrying("POST", "/users", readmeAda)))
+  )
+
+@test("README: the request rules table, row by row, and the type judged before the body")
+readmeRules()
+  val table = compiled(readmeApi)
+  assertEq(table.handle(carrying("POST", "/users", readmeAda, None)).status, 415)
+  assertEq(table.handle(carrying("POST", "/users", readmeAda, Some("text/plain"))).status, 415)
+  val empty = table.handle(carrying("POST", "/users", ""))
+  assertEq(s"${empty.status} ${refusal(empty).detail}", "400 the body is empty")
+  val notJson = refusal(table.handle(carrying("POST", "/users", "{\"name\" \"Ada\"}")))
+  assertEq(s"${notJson.line.isDefined} ${notJson.column.isDefined}", "true true")
+  val wrongType = refusal(table.handle(carrying("POST", "/users", "{\"name\": 1, \"email\": \"e\"}")))
+  assertEq(wrongType.path, Some("name"))
+  assertEq(
+    refusal(table.handle(carrying("POST", "/users", "{\"name\": \"a\"}"))).detail.startsWith("missing field"),
+    true
+  )
+  assertEq(table.handle(carrying("POST", "/users", "[]")).status, 400)
+  assertEq(table.handle(carrying("POST", "/users", "", Some("text/plain"))).status, 415)
+
+@test("README: JSON's `Content-Type`, `+json` types and parameters accepted, look-alikes refused")
+readmeTypes()
+  val table = compiled(readmeApi)
+  for t in [
+    "application/json",
+    "application/merge-patch+json",
+    "application/vnd.example+json",
+    "Application/JSON; charset=UTF-8"
+  ]
+    assertEq(table.handle(carrying("POST", "/users", readmeAda, Some(t))).status, 201)
+  for t in ["application/jsonx", "text/json", "application/json-seq"]
+    assertEq(table.handle(carrying("POST", "/users", readmeAda, Some(t))).status, 415)
+
+@test("README: the refusals as shown")
+readmeRefusals()
+  val table = compiled(readmeApi)
+  assertEq(
+    table.handle(carrying("POST", "/users", readmeAda, Some("text/plain"))).text,
+    "{\"error\":\"unsupported media type\",\"detail\":\"expected application/json, found text/plain\"}"
+  )
+  assertEq(
+    table.handle(carrying("POST", "/users", "{\"name\": 1, \"email\": \"e\"}")).text,
+    "{\"error\":\"invalid JSON body\",\"detail\":\"expected a string, found a number\",\"path\":\"name\",\"line\":1,\"column\":10}"
+  )
+
+@test("README: a field absent from the body takes its default, and a key no field has is skipped")
+readmeDefaults()
+  val read = compiled(
+    router().post("/a", (a: Json[Defaulted]) -> s"${a.value.name} ${a.value.size} ${a.value.note}")
+  )
+  assertEq(read.handle(carrying("POST", "/a", "{\"other\": 1, \"name\": \"n\"}")).text, "n 3 None")
+
+data Defaulted(name: string, size: int = 3, note: Option[string]) derives JsonDecoder
+
+@test("README: replies are `200` unless given a status, and `jsonReply` is the same response")
+readmeReplies()
+  assertEq(show(Json(User(1, "a")).toReply()), "200 application/json; charset=utf-8 {\"id\":1,\"name\":\"a\"}")
+  assertEq(
+    show(Json(User(1, "a"), status = 201).toReply()),
+    "201 application/json; charset=utf-8 {\"id\":1,\"name\":\"a\"}"
+  )
+  assertEq(show(jsonReply(201, User(1, "a"))), show(Json(User(1, "a"), status = 201).toReply()))
+
+@test("README: a `Result` answers with its side, the error with its own status")
+readmeResult()
+  val table = compiled(readmeSignups)
+  assertEq(
+    show(table.handle(carrying("POST", "/signups", readmeAda))),
+    "201 application/json; charset=utf-8 {\"id\":5,\"name\":\"Ada\"}"
+  )
+  assertEq(
+    show(table.handle(carrying("POST", "/signups", "{\"name\": \"root\", \"email\": \"r\"}"))),
+    "409 text/plain; charset=utf-8 root is taken\n"
+  )

@@ -1,0 +1,142 @@
+module tests
+
+// `Json` in compiled turbine route tables, declared by blocks and built: a body decoded and answered,
+// a refused body answered before the handler runs, a reply's status and type, a body beside a path
+// input, a `Result` of a `Json` reply, middleware around refusals and replies alike, and a request
+// through a server.
+import avin.net.http
+import avin.net.http.{Handler, Response}
+import avin.threads.Atomic
+import dev.turbineserver.json_body.Json
+import dev.turbineserver.turbine.{get, Middleware, post, put, Reply, router, Router, RouteTable, use}
+
+// How many requests reached a handler.
+class Counter(): Sendable
+  val seen = Atomic(0)
+
+// An error a handler answers, with its own status.
+data Taken(name: string)
+
+impl Reply for Taken
+  toReply() -> Response = Response.text(409, s"${name} is taken\n")
+
+// A new user, or `Taken` for the name `root`.
+signUp(u: NewUser) -> Result[Json[User], Taken] =
+  if u.name == "root" then Err(Taken(u.name)) else Ok(Json(User(5, u.name), status = 201))
+
+// The user `u` makes, counting the request on `counter`.
+welcome(counter: Counter, u: NewUser) -> Json[User]
+  counter.seen.add(1)
+  Json(User(1, u.name))
+
+// A middleware marking every response it wraps.
+val marked: Middleware = next -> request -> next(request).withHeader("X-Marked", "yes")
+
+// The app, declared by blocks; each handler counts the requests reaching it on `counter`.
+blockApp(counter: Counter) -> Router = router
+  use(marked)
+  post("/users", (u: Json[NewUser]) -> welcome(counter, u.value))
+  post("/created", (u: Json[NewUser]) -> Json(User(2, u.value.name), status = 201))
+  post("/orders", (o: Json[Order]) -> Json(o.value))
+  put("/users/:id", (id: long, u: Json[NewUser]) -> Json(User(id, u.value.email)))
+  post("/signups", (u: Json[NewUser]) -> signUp(u.value))
+  get("/users/:id", (id: long) -> Json(User(id, "someone")))
+
+// The same app, built.
+builtApp(counter: Counter) -> Router = router()
+  .use(marked)
+  .post("/users", (u: Json[NewUser]) -> welcome(counter, u.value))
+  .post("/created", (u: Json[NewUser]) -> Json(User(2, u.value.name), status = 201))
+  .post("/orders", (o: Json[Order]) -> Json(o.value))
+  .put("/users/:id", (id: long, u: Json[NewUser]) -> Json(User(id, u.value.email)))
+  .post("/signups", (u: Json[NewUser]) -> signUp(u.value))
+  .get("/users/:id", (id: long) -> Json(User(id, "someone")))
+
+val ada = "{\"name\": \"Ada\", \"email\": \"ada@example.com\"}"
+
+// The status, type, mark and body of what `table` answers `request` with.
+answered(
+    table: RouteTable,
+    method: string,
+    target: string,
+    body: string,
+    contentType: Option[string] = Some("application/json")
+) -> string
+  val r = table.handle(carrying(method, target, body, contentType))
+  s"${show(r)} marked=${r.header("X-Marked").getOrElse("no")}"
+
+// What the app's table answers, for an app declared either way.
+answers(app: (Counter) -> Router)
+  val counter = Counter()
+  val table = compiled(app(counter))
+  val ok = "200 application/json; charset=utf-8"
+  assertEq(answered(table, "POST", "/users", ada), s"$ok {\"id\":1,\"name\":\"Ada\"} marked=yes")
+  assertEq(counter.seen.load(), 1)
+  assertEq(
+    answered(table, "POST", "/users", ada, Some("application/json; charset=utf-8")),
+    s"$ok {\"id\":1,\"name\":\"Ada\"} marked=yes"
+  )
+  assertEq(counter.seen.load(), 2)
+  val wrongType = table.handle(carrying("POST", "/users", ada, Some("text/plain")))
+  assertEq(s"${wrongType.status} ${wrongType.header("X-Marked")}", "415 Some(yes)")
+  assertEq(table.handle(carrying("POST", "/users", ada, None)).status, 415)
+  assertEq(table.handle(carrying("POST", "/users", "{\"name\": ")).status, 400)
+  assertEq(refusal(table.handle(carrying("POST", "/users", "{\"name\": 1, \"email\": \"e\"}"))).path, Some("name"))
+  assertEq(
+    refusal(table.handle(carrying("POST", "/users", "{\"name\": \"a\"}"))).detail.startsWith("missing field"),
+    true
+  )
+  val empty = table.handle(carrying("POST", "/users", ""))
+  assertEq(s"${empty.status} ${refusal(empty).detail} ${empty.header("X-Marked")}", "400 the body is empty Some(yes)")
+  assertEq(counter.seen.load(), 2)
+  assertEq(
+    answered(table, "POST", "/created", ada),
+    "201 application/json; charset=utf-8 {\"id\":2,\"name\":\"Ada\"} marked=yes"
+  )
+  val order = "{\"customer\":\"c\",\"ship\":{\"street\":\"s\",\"city\":\"t\"},\"stops\":[{\"street\":\"u\",\"city\":\"v\"}],\"counts\":[1,2]}"
+  assertEq(answered(table, "POST", "/orders", order), s"$ok $order marked=yes")
+  assertEq(answered(table, "PUT", "/users/7", ada), s"$ok {\"id\":7,\"name\":\"ada@example.com\"} marked=yes")
+  assertEq(table.handle(carrying("PUT", "/users/7", ada, Some("text/plain"))).status, 415)
+  assertEq(table.handle(carrying("PUT", "/users/abc", ada)).status, 400)
+  assertEq(
+    answered(table, "POST", "/signups", ada),
+    "201 application/json; charset=utf-8 {\"id\":5,\"name\":\"Ada\"} marked=yes"
+  )
+  assertEq(
+    answered(table, "POST", "/signups", "{\"name\": \"root\", \"email\": \"r\"}"),
+    "409 text/plain; charset=utf-8 root is taken\n marked=yes"
+  )
+  assertEq(table.handle(carrying("POST", "/signups", "{}")).status, 400)
+  assertEq(answered(table, "GET", "/users/3", "", None), s"$ok {\"id\":3,\"name\":\"someone\"} marked=yes")
+
+@test("`Json` bodies and replies in a table declared by blocks")
+blockAnswers()
+  answers(blockApp)
+
+@test("`Json` bodies and replies in a built table")
+builtAnswers()
+  answers(builtApp)
+
+@test("the block form and the builder form list the same routes")
+sameEndpoints()
+  val listing = (t: RouteTable) -> t.endpoints.map(e -> s"${e.method} ${e.pattern} ${e.middleware.size}")
+  val block = compiled(blockApp(Counter()))
+  assertEq(listing(block).size, 6)
+  assertEq(listing(compiled(builtApp(Counter()))), listing(block))
+
+@test("through a server: a body decoded and answered, another type refused, a malformed body refused")
+throughServer()
+  val table = compiled(blockApp(Counter()))
+  val server = http.serve("127.0.0.1", 0, table.handle).ok.get
+  defer server.shutdown()
+  val base = s"http://127.0.0.1:${server.port()}"
+  val created = http.post(base + "/created", ada, "application/json").ok.get
+  assertEq(
+    s"${created.status} ${created.header("Content-Type")} ${created.text}",
+    "201 Some(application/json; charset=utf-8) {\"id\":2,\"name\":\"Ada\"}"
+  )
+  assertEq(http.post(base + "/users", ada, "text/plain").ok.get.status, 415)
+  val bad = http.post(base + "/users", "{\"name\": 1, \"email\": \"e\"}", "application/json").ok.get
+  assertEq(s"${bad.status} ${refusal(bad).path}", "400 Some(name)")
+  val updated = http.put(base + "/users/9", ada, "application/json").ok.get
+  assertEq(updated.text, "{\"id\":9,\"name\":\"ada@example.com\"}")
