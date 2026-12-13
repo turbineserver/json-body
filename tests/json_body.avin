@@ -3,7 +3,7 @@ module tests
 // `Json[T]` on its own: read from a request as `Input` says, a body of another type answered `415`
 // and one that is empty, not JSON or not a `T` answered `400` with a refusal saying what is wrong and
 // where; answered as `Reply` says, `200` unless another status is given, of the type
-// `application/json; charset=utf-8`.
+// `application/json`.
 import avin.net.http.{Response, ServerRequest}
 import dev.turbineserver.json_body.{Json, jsonContentType, jsonReply}
 import dev.turbineserver.turbine.{FromBody, Input, Reply, Source}
@@ -121,20 +121,20 @@ nested()
   val badCount = "{\"customer\": \"c\", \"ship\": {\"street\": \"s\", \"city\": \"t\"}, \"stops\": [], \"counts\": [1, \"x\"]}"
   assertEq(refusal(readAs[Json[Order]](carrying("POST", "/", badCount)).err.get).path, Some("counts[1]"))
 
-@test("a `Json` reply is `200` with the value as compact JSON of the type `application/json; charset=utf-8`")
+@test("a `Json` reply is `200` with the value as compact JSON of the type `application/json`")
 replies()
-  assertEq(show(Json(User(1, "Ada")).toReply()), "200 application/json; charset=utf-8 {\"id\":1,\"name\":\"Ada\"}")
-  assertEq(jsonContentType, "application/json; charset=utf-8")
+  assertEq(show(Json(User(1, "Ada")).toReply()), "200 application/json {\"id\":1,\"name\":\"Ada\"}")
+  assertEq(jsonContentType, "application/json")
   assertEq(Json(User(1, "Ada")).toReply().headers.filter(h -> h.0 == "Content-Type").size, 1)
 
 @test("a `Json` reply answers the status it is given")
 customStatus()
   assertEq(
     show(Json(User(2, "B"), status = 201).toReply()),
-    "201 application/json; charset=utf-8 {\"id\":2,\"name\":\"B\"}"
+    "201 application/json {\"id\":2,\"name\":\"B\"}"
   )
   assertEq(Json(User(2, "B"), 202).toReply().reason, "Accepted")
-  assertEq(show(jsonReply(409, User(3, "C"))), "409 application/json; charset=utf-8 {\"id\":3,\"name\":\"C\"}")
+  assertEq(show(jsonReply(409, User(3, "C"))), "409 application/json {\"id\":3,\"name\":\"C\"}")
 
 @test("a reply of nested data and vectors, and of a vector itself")
 nestedReplies()
@@ -148,4 +148,4 @@ nestedReplies()
 @test("a value read from a request answers as itself")
 readThenAnswered()
   val read = readAs[Json[Address]](carrying("POST", "/", "{\"street\": \"s\", \"city\": \"t\"}")).ok.get
-  assertEq(show(read.toReply()), "200 application/json; charset=utf-8 {\"street\":\"s\",\"city\":\"t\"}")
+  assertEq(show(read.toReply()), "200 application/json {\"street\":\"s\",\"city\":\"t\"}")

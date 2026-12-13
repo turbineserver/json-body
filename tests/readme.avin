@@ -35,7 +35,7 @@ readmeRouter()
   val table = compiled(readmeApi)
   assertEq(
     show(table.handle(carrying("POST", "/users", readmeAda))),
-    "201 application/json; charset=utf-8 {\"id\":1,\"name\":\"Ada\"}"
+    "201 application/json {\"id\":1,\"name\":\"Ada\"}"
   )
   assertEq(table.handle(carrying("PUT", "/users/4", readmeAda)).text, "{\"id\":4,\"name\":\"Ada\"}")
   assertEq(table.handle(carrying("GET", "/users/4", "", None)).text, "{\"id\":4,\"name\":\"someone\"}")
@@ -98,10 +98,10 @@ data Defaulted(name: string, size: int = 3, note: Option[string]) derives JsonDe
 
 @test("README: replies are `200` unless given a status, and `jsonReply` is the same response")
 readmeReplies()
-  assertEq(show(Json(User(1, "a")).toReply()), "200 application/json; charset=utf-8 {\"id\":1,\"name\":\"a\"}")
+  assertEq(show(Json(User(1, "a")).toReply()), "200 application/json {\"id\":1,\"name\":\"a\"}")
   assertEq(
     show(Json(User(1, "a"), status = 201).toReply()),
-    "201 application/json; charset=utf-8 {\"id\":1,\"name\":\"a\"}"
+    "201 application/json {\"id\":1,\"name\":\"a\"}"
   )
   assertEq(show(jsonReply(201, User(1, "a"))), show(Json(User(1, "a"), status = 201).toReply()))
 
@@ -110,7 +110,7 @@ readmeResult()
   val table = compiled(readmeSignups)
   assertEq(
     show(table.handle(carrying("POST", "/signups", readmeAda))),
-    "201 application/json; charset=utf-8 {\"id\":5,\"name\":\"Ada\"}"
+    "201 application/json {\"id\":5,\"name\":\"Ada\"}"
   )
   assertEq(
     show(table.handle(carrying("POST", "/signups", "{\"name\": \"root\", \"email\": \"r\"}"))),

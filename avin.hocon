@@ -1,4 +1,4 @@
-package { name = "json-body", version = "0.0.1", description = "JSON request bodies and JSON replies for turbine's typed handlers: a `Json[T]` input read from the body, answered 415 or 400 where it cannot be, and a `Json[T]` reply" }
+package { name = "json-body", version = "0.0.2", description = "JSON request bodies and JSON replies for turbine's typed handlers: a `Json[T]` input read from the body, answered 415 or 400 where it cannot be, and a `Json[T]` reply" }
 
 dependencies {
   turbine { git = "github.com/turbineserver/turbine", version = "0.0.4" }

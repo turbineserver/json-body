@@ -8,7 +8,7 @@ module dev.turbineserver.json_body
 // As an input it reads the request's body: a `Content-Type` that is not JSON's is answered `415`, and
 // a body that is empty, is not JSON or is not a value of `T` is answered `400`, each with a JSON
 // object saying what is wrong. As a reply it is its `status`, `200` unless given, with `value` encoded
-// as compact JSON of the type `application/json; charset=utf-8`.
+// as compact JSON of the type `application/json`.
 
 import avin.net.http.{Response, ServerRequest}
 import dev.avinlang.json
@@ -21,10 +21,9 @@ import dev.turbineserver.turbine.{FromBody, Input, Reply, Source}
 data Json[T](value: T, status: int = 200)
 
 // The content type of every reply.
-val jsonContentType = "application/json; charset=utf-8"
+val jsonContentType = "application/json"
 
-// `value` encoded as compact JSON, answered with `status` and the type `application/json;
-// charset=utf-8`.
+// `value` encoded as compact JSON, answered with `status` and the type `application/json`.
 jsonReply[T: JsonEncoder](status: int, value: T) -> Response =
   Response.bytes(status, json.encode(value).utf8, jsonContentType)
 

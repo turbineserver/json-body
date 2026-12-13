@@ -76,7 +76,7 @@ its default, or `None` for an `Option`. A body larger than the server's `maxBody
 ## Replies
 
 `Json[T]` is a reply wherever `T` has a `JsonEncoder`: `value` encoded as compact JSON, of the type
-`application/json; charset=utf-8`, with the status `200`.
+`application/json`, with the status `200`. JSON has no charset parameter; it is always UTF-8.
 
 **Another status** is the `status` field: `Json(user, status = 201)`. A `Json` read from a request has
 the status `200`, so a handler may answer the value it was given. `jsonReply(status, value)` is the

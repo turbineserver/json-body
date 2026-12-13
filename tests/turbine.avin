@@ -69,7 +69,7 @@ answered(
 answers(app: (Counter) -> Router)
   val counter = Counter()
   val table = compiled(app(counter))
-  val ok = "200 application/json; charset=utf-8"
+  val ok = "200 application/json"
   assertEq(answered(table, "POST", "/users", ada), s"$ok {\"id\":1,\"name\":\"Ada\"} marked=yes")
   assertEq(counter.seen.load(), 1)
   assertEq(
@@ -91,7 +91,7 @@ answers(app: (Counter) -> Router)
   assertEq(counter.seen.load(), 2)
   assertEq(
     answered(table, "POST", "/created", ada),
-    "201 application/json; charset=utf-8 {\"id\":2,\"name\":\"Ada\"} marked=yes"
+    "201 application/json {\"id\":2,\"name\":\"Ada\"} marked=yes"
   )
   val order = "{\"customer\":\"c\",\"ship\":{\"street\":\"s\",\"city\":\"t\"},\"stops\":[{\"street\":\"u\",\"city\":\"v\"}],\"counts\":[1,2]}"
   assertEq(answered(table, "POST", "/orders", order), s"$ok $order marked=yes")
@@ -100,7 +100,7 @@ answers(app: (Counter) -> Router)
   assertEq(table.handle(carrying("PUT", "/users/abc", ada)).status, 400)
   assertEq(
     answered(table, "POST", "/signups", ada),
-    "201 application/json; charset=utf-8 {\"id\":5,\"name\":\"Ada\"} marked=yes"
+    "201 application/json {\"id\":5,\"name\":\"Ada\"} marked=yes"
   )
   assertEq(
     answered(table, "POST", "/signups", "{\"name\": \"root\", \"email\": \"r\"}"),
@@ -133,7 +133,7 @@ throughServer()
   val created = http.post(base + "/created", ada, "application/json").ok.get
   assertEq(
     s"${created.status} ${created.header("Content-Type")} ${created.text}",
-    "201 Some(application/json; charset=utf-8) {\"id\":2,\"name\":\"Ada\"}"
+    "201 Some(application/json) {\"id\":2,\"name\":\"Ada\"}"
   )
   assertEq(http.post(base + "/users", ada, "text/plain").ok.get.status, 415)
   val bad = http.post(base + "/users", "{\"name\": 1, \"email\": \"e\"}", "application/json").ok.get
