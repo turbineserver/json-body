@@ -9,7 +9,7 @@ handlers. A handler parameter of type `Json[T]` is read from the request's body,
 ```hocon
 dependencies {
   turbine { git = "github.com/turbineserver/turbine", version = "0.0.4" }
-  json-body { git = "github.com/turbineserver/json-body", version = "0.0.1" }
+  json-body { git = "github.com/turbineserver/json-body", version = "0.0.2" }
   json { git = "github.com/avin-lang/json", version = "0.0.5" }
 }
 ```
