@@ -119,8 +119,26 @@ val signups = router
 A router's middleware wraps a refused body's `415` or `400` as it wraps the handler's reply, and the
 format in scope renders the error before the middleware sees the response.
 
+## Testing
+
+The module `dev.turbineserver.json_body.testing` adds the typed side to turbine's `TestClient`; a
+server never imports it. `withJson(value)` on a `TestRequest` sends a `JsonEncoder` value as compact
+JSON of the type `application/json`, and `jsonOf[T](response)` decodes a `Response` as a `T` with a
+`JsonDecoder`, answering a `Result[T, BodyError]`: `UnsupportedType(found)` where the response's
+`Content-Type` is not JSON's, and `Malformed(error)` where the body is empty, is not JSON or is not a
+`T`, the error carrying the path to the value at fault.
+
+```avin
+import dev.turbineserver.json_body.testing.jsonOf
+import dev.turbineserver.turbine.testing.TestClient
+
+val client = TestClient(table)
+val response = client.request("POST", "/users").withJson(NewUser("Ada", "ada@example.com")).send()
+val user = jsonOf[User](response)
+```
+
 ## Tests
 
 `avin test` runs `tests/json_body.avin` (`Json` read and answered on its own), `tests/turbine.avin`
-(compiled route tables in both forms, middleware, and a request through a server) and
-`tests/readme.avin` (this file's examples).
+(compiled route tables in both forms, middleware, and a request through a server),
+`tests/testing.avin` (the testing module) and `tests/readme.avin` (this file's examples).

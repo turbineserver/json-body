@@ -1,0 +1,26 @@
+module dev.turbineserver.json_body.testing
+
+// JSON in turbine's `TestClient`, typed: a value encoded as the JSON body of a `TestRequest`, and a
+// `Response`'s body decoded as a type.
+//
+//   val created = jsonOf[User](client.request("POST", "/users").withJson(NewUser("Ada", "a@x.org")).send())
+//
+// These belong to tests; a server never imports this module.
+
+import avin.net.http.Response
+import dev.avinlang.json
+import dev.avinlang.json.{encode, JsonDecoder, JsonEncoder}
+import dev.avinlang.json.http.{BodyError, isJsonType, Malformed, UnsupportedType}
+import dev.turbineserver.turbine.testing.TestRequest
+
+impl TestRequest
+  // The request with `value` encoded as compact JSON for its body, of the type `application/json`.
+  withJson[T: JsonEncoder](value: T) -> TestRequest = self.json(encode(value))
+
+// The body of `response` decoded as a `T`: an `UnsupportedType` where its `Content-Type` is not JSON's
+// or it has none, and a `Malformed` where the body is empty, is not JSON or is not a `T`, carrying the
+// decoder's error with the path to the value at fault.
+jsonOf[T: JsonDecoder](response: Response) -> Result[T, BodyError]
+  val contentType = response.header("Content-Type")
+  if !contentType.exists(t -> isJsonType(t)) then return Err(UnsupportedType(contentType))
+  json.decode[T](response.body).mapErr(e -> Malformed(e))

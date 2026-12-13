@@ -4,10 +4,10 @@ module tests
 // a refused body answered before the handler runs, a reply's status and type, a body beside a path
 // input, a `Result` of a `Json` reply, middleware around refusals and replies alike, and a request
 // through a server.
-import avin.net.http
 import avin.net.http.{Handler, Response}
 import avin.threads.Atomic
 import dev.turbineserver.json_body.Json
+import dev.turbineserver.turbine.testing.TestClient
 
 import dev.turbineserver.turbine.{
   errorFormat, get, Middleware, post, put, Reply, router, Router, RouteTable, StatusError, use
@@ -181,18 +181,16 @@ sameEndpoints()
 
 @test("through a server: a body decoded and answered, another type refused, a malformed body refused")
 throughServer()
-  val table = compiled(blockApp(Counter()))
-  val server = http.serve("127.0.0.1", 0, table.handle).ok.get
-  defer server.shutdown()
-  val base = s"http://127.0.0.1:${server.port()}"
-  val created = http.post(base + "/created", ada, "application/json").ok.get
+  val client = TestClient.served(compiled(blockApp(Counter())))
+  defer client.close()
+  val created = client.post("/created", ada, "application/json")
   assertEq(
     s"${created.status} ${created.header("Content-Type")} ${created.text}",
     "201 Some(application/json) {\"id\":2,\"name\":\"Ada\"}"
   )
-  assertEq(http.post(base + "/users", ada, "text/plain").ok.get.status, 415)
-  val bad = http.post(base + "/users", "{\"name\": 1, \"email\": \"e\"}", "application/json").ok.get
+  assertEq(client.post("/users", ada, "text/plain").status, 415)
+  val bad = client.post("/users", "{\"name\": 1, \"email\": \"e\"}", "application/json")
   assertEq(bad.status, 400)
   assertEq(bad.text.startsWith("invalid JSON body: expected a string, found a number at name ("), true)
-  val updated = http.put(base + "/users/9", ada, "application/json").ok.get
+  val updated = client.put("/users/9", ada, "application/json")
   assertEq(updated.text, "{\"id\":9,\"name\":\"ada@example.com\"}")

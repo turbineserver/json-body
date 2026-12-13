@@ -6,9 +6,9 @@ import avin.net.http.{Response, ServerRequest}
 import dev.avinlang.json.{JsonDecoder, JsonEncoder}
 import dev.turbineserver.turbine.{ErrorFormat, Reply, Router, RouteTable}
 
-data NewUser(name: string, email: string) derives JsonDecoder
+data NewUser(name: string, email: string) derives JsonEncoder, JsonDecoder
 
-data User(id: long, name: string) derives JsonEncoder
+data User(id: long, name: string) derives JsonEncoder, JsonDecoder
 
 data Address(street: string, city: string) derives JsonEncoder, JsonDecoder
 
