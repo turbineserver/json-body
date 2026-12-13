@@ -1,11 +1,10 @@
 module tests
 
-// What the tests share: the types read and answered as JSON, requests carrying a body, the JSON object
-// a refused body is answered with, and a line showing a response's status, type and body.
+// What the tests share: the types read and answered as JSON, requests carrying a body, a reply's
+// response, an error format, and a line showing a response's status, type and body.
 import avin.net.http.{Response, ServerRequest}
-import dev.avinlang.json
 import dev.avinlang.json.{JsonDecoder, JsonEncoder}
-import dev.turbineserver.turbine.{Router, RouteTable}
+import dev.turbineserver.turbine.{ErrorFormat, Reply, Router, RouteTable}
 
 data NewUser(name: string, email: string) derives JsonDecoder
 
@@ -20,15 +19,6 @@ data Order(
     stops: Vector[Address],
     counts: Vector[int]
 ) derives JsonEncoder, JsonDecoder
-
-// The JSON object a refused body is answered with.
-data Refusal(
-    error: string,
-    detail: string,
-    path: Option[string] = None,
-    line: Option[long] = None,
-    column: Option[long] = None
-) derives JsonDecoder
 
 // A request of `method` for `target` whose body is `text`, of the type `contentType` where one is
 // given.
@@ -46,10 +36,15 @@ carrying(
 // The status of `r`, its `Content-Type` and its body.
 show(r: Response) -> string = s"${r.status} ${r.header("Content-Type").getOrElse("-")} ${r.text}"
 
-// The refusal `r` carries, trapping where its body is not one.
-refusal(r: Response) -> Refusal = json.decode[Refusal](r.text) match
-  Ok(v) -> v
-  Err(e) -> fail(s"not a refusal: ${r.text}: $e")
+// The response `value` answers as a reply, trapping where it answers an error.
+replied[A: Reply](value: A) -> Response = value.toReply() match
+  Ok(r) -> r
+  Err(e) -> fail(s"replied with the error $e")
+
+// An `ErrorFormat` rendering an error as one line, `error <status>: <detail> <method>`, the method
+// being the request's and `-` where there is no request.
+val lineFormat: ErrorFormat = (e, request) ->
+  Response.text(e.status, s"error ${e.status}: ${e.detail} ${request.map(r -> r.method).getOrElse("-")}")
 
 // The table `r` compiles to, trapping where it does not compile.
 compiled(r: Router) -> RouteTable = r.compile() match

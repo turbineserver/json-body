@@ -8,7 +8,7 @@ module tests
 import avin.net.http.Response
 import dev.avinlang.json.JsonDecoder
 import dev.turbineserver.json_body.{Json, jsonReply}
-import dev.turbineserver.turbine.{get, post, put, Reply, router}
+import dev.turbineserver.turbine.{errorFormat, get, post, put, Reply, router, StatusError}
 
 val readmeApi = router
   post("/users", (u: Json[NewUser]) -> Json(User(1, u.value.name), status = 201))
@@ -20,7 +20,7 @@ val readmeBuilt = router().post("/users", (u: Json[NewUser]) -> Json(User(1, u.v
 data ReadmeTaken(name: string)
 
 impl Reply for ReadmeTaken
-  toReply() -> Response = Response.text(409, s"$name is taken\n")
+  toReply() -> Result[Response, StatusError] = Ok(Response.text(409, s"$name is taken\n"))
 
 readmeSignUp(u: NewUser) -> Result[Json[User], ReadmeTaken] =
   if u.name == "root" then Err(ReadmeTaken(u.name)) else Ok(Json(User(5, u.name), status = 201))
@@ -50,13 +50,13 @@ readmeRules()
   assertEq(table.handle(carrying("POST", "/users", readmeAda, None)).status, 415)
   assertEq(table.handle(carrying("POST", "/users", readmeAda, Some("text/plain"))).status, 415)
   val empty = table.handle(carrying("POST", "/users", ""))
-  assertEq(s"${empty.status} ${refusal(empty).detail}", "400 the body is empty")
-  val notJson = refusal(table.handle(carrying("POST", "/users", "{\"name\" \"Ada\"}")))
-  assertEq(s"${notJson.line.isDefined} ${notJson.column.isDefined}", "true true")
-  val wrongType = refusal(table.handle(carrying("POST", "/users", "{\"name\": 1, \"email\": \"e\"}")))
-  assertEq(wrongType.path, Some("name"))
+  assertEq(s"${empty.status} ${empty.text.trim}", "400 invalid JSON body: the body is empty")
+  val notJson = table.handle(carrying("POST", "/users", "{\"name\" \"Ada\"}"))
+  assertEq(notJson.text.contains("(line 1, column "), true)
+  val wrongType = table.handle(carrying("POST", "/users", "{\"name\": 1, \"email\": \"e\"}"))
+  assertEq(wrongType.text.contains(" at name ("), true)
   assertEq(
-    refusal(table.handle(carrying("POST", "/users", "{\"name\": \"a\"}"))).detail.startsWith("missing field"),
+    table.handle(carrying("POST", "/users", "{\"name\": \"a\"}")).text.startsWith("invalid JSON body: missing field"),
     true
   )
   assertEq(table.handle(carrying("POST", "/users", "[]")).status, 400)
@@ -75,16 +75,32 @@ readmeTypes()
   for t in ["application/jsonx", "text/json", "application/json-seq"]
     assertEq(table.handle(carrying("POST", "/users", readmeAda, Some(t))).status, 415)
 
+val readmeFormattedApp = router
+  errorFormat((e, _) -> Response.json(e.status, s"{\"error\":\"${e.detail}\"}"))
+  post("/users", (u: Json[NewUser]) -> Json(User(1, u.value.name), status = 201))
+
 @test("README: the refusals as shown")
 readmeRefusals()
   val table = compiled(readmeApi)
   assertEq(
     table.handle(carrying("POST", "/users", readmeAda, Some("text/plain"))).text,
-    "{\"error\":\"unsupported media type\",\"detail\":\"expected application/json, found text/plain\"}"
+    "expected application/json, found text/plain\n"
   )
   assertEq(
     table.handle(carrying("POST", "/users", "{\"name\": 1, \"email\": \"e\"}")).text,
-    "{\"error\":\"invalid JSON body\",\"detail\":\"expected a string, found a number\",\"path\":\"name\",\"line\":1,\"column\":10}"
+    "invalid JSON body: expected a string, found a number at name (line 1, column 10)\n"
+  )
+
+@test("README: an error format renders the refusals")
+readmeFormatted()
+  val table = compiled(readmeFormattedApp)
+  assertEq(
+    show(table.handle(carrying("POST", "/users", readmeAda, Some("text/plain")))),
+    "415 application/json {\"error\":\"expected application/json, found text/plain\"}"
+  )
+  assertEq(
+    show(table.handle(carrying("POST", "/users", "{\"name\": 1, \"email\": \"e\"}"))),
+    "400 application/json {\"error\":\"invalid JSON body: expected a string, found a number at name (line 1, column 10)\"}"
   )
 
 @test("README: a field absent from the body takes its default, and a key no field has is skipped")
@@ -98,12 +114,12 @@ data Defaulted(name: string, size: int = 3, note: Option[string]) derives JsonDe
 
 @test("README: replies are `200` unless given a status, and `jsonReply` is the same response")
 readmeReplies()
-  assertEq(show(Json(User(1, "a")).toReply()), "200 application/json {\"id\":1,\"name\":\"a\"}")
+  assertEq(show(replied(Json(User(1, "a")))), "200 application/json {\"id\":1,\"name\":\"a\"}")
   assertEq(
-    show(Json(User(1, "a"), status = 201).toReply()),
+    show(replied(Json(User(1, "a"), status = 201))),
     "201 application/json {\"id\":1,\"name\":\"a\"}"
   )
-  assertEq(show(jsonReply(201, User(1, "a"))), show(Json(User(1, "a"), status = 201).toReply()))
+  assertEq(show(jsonReply(201, User(1, "a"))), show(replied(Json(User(1, "a"), status = 201))))
 
 @test("README: a `Result` answers with its side, the error with its own status")
 readmeResult()

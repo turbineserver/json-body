@@ -8,7 +8,10 @@ import avin.net.http
 import avin.net.http.{Handler, Response}
 import avin.threads.Atomic
 import dev.turbineserver.json_body.Json
-import dev.turbineserver.turbine.{get, Middleware, post, put, Reply, router, Router, RouteTable, use}
+
+import dev.turbineserver.turbine.{
+  errorFormat, get, Middleware, post, put, Reply, router, Router, RouteTable, StatusError, use
+}
 
 // How many requests reached a handler.
 class Counter(): Sendable
@@ -18,7 +21,7 @@ class Counter(): Sendable
 data Taken(name: string)
 
 impl Reply for Taken
-  toReply() -> Response = Response.text(409, s"${name} is taken\n")
+  toReply() -> Result[Response, StatusError] = Ok(Response.text(409, s"${name} is taken\n"))
 
 // A new user, or `Taken` for the name `root`.
 signUp(u: NewUser) -> Result[Json[User], Taken] =
@@ -81,13 +84,19 @@ answers(app: (Counter) -> Router)
   assertEq(s"${wrongType.status} ${wrongType.header("X-Marked")}", "415 Some(yes)")
   assertEq(table.handle(carrying("POST", "/users", ada, None)).status, 415)
   assertEq(table.handle(carrying("POST", "/users", "{\"name\": ")).status, 400)
-  assertEq(refusal(table.handle(carrying("POST", "/users", "{\"name\": 1, \"email\": \"e\"}"))).path, Some("name"))
+  assertEq(wrongType.text, "expected application/json, found text/plain\n")
+  assertEq(wrongType.header("Content-Type"), Some("text/plain; charset=utf-8"))
+  val wrongField = table.handle(carrying("POST", "/users", "{\"name\": 1, \"email\": \"e\"}"))
+  assertEq(wrongField.text.startsWith("invalid JSON body: expected a string, found a number at name ("), true)
   assertEq(
-    refusal(table.handle(carrying("POST", "/users", "{\"name\": \"a\"}"))).detail.startsWith("missing field"),
+    table.handle(carrying("POST", "/users", "{\"name\": \"a\"}")).text.startsWith("invalid JSON body: missing field"),
     true
   )
   val empty = table.handle(carrying("POST", "/users", ""))
-  assertEq(s"${empty.status} ${refusal(empty).detail} ${empty.header("X-Marked")}", "400 the body is empty Some(yes)")
+  assertEq(
+    s"${empty.status} ${empty.text.trim} ${empty.header("X-Marked")}",
+    "400 invalid JSON body: the body is empty Some(yes)"
+  )
   assertEq(counter.seen.load(), 2)
   assertEq(
     answered(table, "POST", "/created", ada),
@@ -117,6 +126,52 @@ blockAnswers()
 builtAnswers()
   answers(builtApp)
 
+// The app with every error rendered by `lineFormat`, declared by blocks and built.
+formattedBlockApp() -> Router = router
+  errorFormat(lineFormat)
+  post("/users", (u: Json[NewUser]) -> Json(User(1, u.value.name)))
+  post("/signups", (u: Json[NewUser]) -> signUp(u.value))
+
+formattedBuiltApp() -> Router = router()
+  .errorFormat(lineFormat)
+  .post("/users", (u: Json[NewUser]) -> Json(User(1, u.value.name)))
+  .post("/signups", (u: Json[NewUser]) -> signUp(u.value))
+
+// What a table with `lineFormat` answers: json-body's `415` and `400` rendered by the format, its
+// replies, and another handler's own reply, left as they are.
+formatted(app: Router)
+  val table = compiled(app)
+  val wrongType = table.handle(carrying("POST", "/users", ada, Some("text/plain")))
+  assertEq(show(wrongType), "415 text/plain; charset=utf-8 error 415: expected application/json, found text/plain POST")
+  val empty = table.handle(carrying("POST", "/users", ""))
+  assertEq(show(empty), "400 text/plain; charset=utf-8 error 400: invalid JSON body: the body is empty POST")
+  val wrongField = table.handle(carrying("POST", "/users", "{\"name\": 1, \"email\": \"e\"}"))
+  assertEq(wrongField.status, 400)
+  assertEq(
+    wrongField.text.startsWith("error 400: invalid JSON body: expected a string, found a number at name ("),
+    true
+  )
+  assertEq(wrongField.text.endsWith(" POST"), true)
+  val ok = table.handle(carrying("POST", "/users", ada))
+  assertEq(show(ok), "200 application/json {\"id\":1,\"name\":\"Ada\"}")
+  assertEq(ok.header("Content-Type"), Some("application/json"))
+  assertEq(
+    show(table.handle(carrying("POST", "/signups", ada, Some("application/json")))),
+    "201 application/json {\"id\":5,\"name\":\"Ada\"}"
+  )
+  assertEq(
+    show(table.handle(carrying("POST", "/signups", "{\"name\": \"root\", \"email\": \"r\"}"))),
+    "409 text/plain; charset=utf-8 root is taken\n"
+  )
+
+@test("a router's `errorFormat` renders `Json` input errors and leaves `Json` replies as they are")
+formatRendersErrors()
+  formatted(formattedBlockApp())
+
+@test("the same, in a router built with `errorFormat`")
+formatRendersErrorsBuilt()
+  formatted(formattedBuiltApp())
+
 @test("the block form and the builder form list the same routes")
 sameEndpoints()
   val listing = (t: RouteTable) -> t.endpoints.map(e -> s"${e.method} ${e.pattern} ${e.middleware.size}")
@@ -137,6 +192,7 @@ throughServer()
   )
   assertEq(http.post(base + "/users", ada, "text/plain").ok.get.status, 415)
   val bad = http.post(base + "/users", "{\"name\": 1, \"email\": \"e\"}", "application/json").ok.get
-  assertEq(s"${bad.status} ${refusal(bad).path}", "400 Some(name)")
+  assertEq(bad.status, 400)
+  assertEq(bad.text.startsWith("invalid JSON body: expected a string, found a number at name ("), true)
   val updated = http.put(base + "/users/9", ada, "application/json").ok.get
   assertEq(updated.text, "{\"id\":9,\"name\":\"ada@example.com\"}")

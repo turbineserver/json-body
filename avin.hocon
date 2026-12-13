@@ -1,6 +1,6 @@
-package { name = "json-body", version = "0.0.3", description = "JSON request bodies and JSON replies for turbine's typed handlers: a `Json[T]` input read from the body, answered 415 or 400 where it cannot be, and a `Json[T]` reply" }
+package { name = "json-body", version = "0.0.3", description = "JSON request bodies and JSON replies for turbine's typed handlers: a `Json[T]` input read from the body, refused with a 415 or 400 `StatusError` where it cannot be, and a `Json[T]` reply" }
 
 dependencies {
-  turbine { git = "github.com/turbineserver/turbine", version = "0.0.5" }
+  turbine { git = "github.com/turbineserver/turbine", version = "0.0.7" }
   json { git = "github.com/avin-lang/json", version = "0.0.5" }
 }

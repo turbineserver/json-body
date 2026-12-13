@@ -3,12 +3,12 @@
 JSON request bodies and JSON replies for [turbine](https://github.com/turbineserver/turbine)'s typed
 handlers. A handler parameter of type `Json[T]` is read from the request's body, decoded by the
 [json](https://github.com/avin-lang/json) package's derived decoder for `T`; a handler answering a
-`Json[T]` answers with `T` encoded as JSON. A body that cannot be read as a `T` is answered `415` or
-`400` before the handler runs, never a trap.
+`Json[T]` answers with `T` encoded as JSON. A body that cannot be read as a `T` is a `415` or `400`
+turbine `StatusError` before the handler runs, never a trap, rendered by the router's error format.
 
 ```hocon
 dependencies {
-  turbine { git = "github.com/turbineserver/turbine", version = "0.0.5" }
+  turbine { git = "github.com/turbineserver/turbine", version = "0.0.7" }
   json-body { git = "github.com/turbineserver/json-body", version = "0.0.3" }
   json { git = "github.com/avin-lang/json", version = "0.0.5" }
 }
@@ -51,9 +51,9 @@ is answered without reaching the handler where:
 | The request | Is answered |
 | --- | --- |
 | has no `Content-Type`, or one that is not JSON's | `415` |
-| has an empty body | `400`, `the body is empty` |
-| has a body that is not JSON | `400`, saying what was found where, with its `line` and `column` |
-| has a JSON body that is not a `T`: a field of the wrong type, a missing field, a value of the wrong shape | `400`, saying what is wrong, with the `path` to the value at fault |
+| has an empty body | `400`, `invalid JSON body: the body is empty` |
+| has a body that is not JSON | `400`, saying what was found and its `line` and `column` |
+| has a JSON body that is not a `T`: a field of the wrong type, a missing field, a value of the wrong shape | `400`, saying what is wrong, with the `path` to the value at fault and its `line` and `column` |
 
 **JSON's `Content-Type`** is `application/json`, or any `application/…+json` type
 (`application/merge-patch+json`, `application/vnd.example+json`), with any parameters, such as
@@ -61,13 +61,28 @@ is answered without reaching the handler where:
 JSON with a particular meaning", so a client sending one is sending JSON the decoder reads.
 `application/jsonx`, `text/json` and `application/json-seq` are not JSON's.
 
-The type is judged before the body: an empty body of another type is `415`. A refusal is a JSON
-object, as the json package's `dev.avinlang.json.http` writes it:
+The type is judged before the body: an empty body of another type is `415`. A refusal is a
+`StatusError` whose `detail` says what is wrong, and the router's `ErrorFormat` renders it as it
+renders every other error, in plain text unless the router sets another format. json-body writes no
+error body of its own. With the default format the bodies are:
 
 ```text
-{"error":"unsupported media type","detail":"expected application/json, found text/plain"}
-{"error":"invalid JSON body","detail":"expected a string, found a number","path":"name","line":1,"column":10}
+expected application/json, found text/plain
+invalid JSON body: expected a string, found a number at name (line 1, column 10)
 ```
+
+To answer them as JSON, set a format on the router:
+
+```avin
+import avin.net.http.Response
+import dev.turbineserver.turbine.errorFormat
+
+val formatted = router
+  errorFormat((e, _) -> Response.json(e.status, s"{\"error\":\"${e.detail}\"}"))
+  post("/users", (u: Json[NewUser]) -> Json(User(1, u.value.name), status = 201))
+```
+
+A `Json[T]` reply is not an error and no format touches it.
 
 Fields are read in any order, and a key no field has is skipped; a field absent from the body takes
 its default, or `None` for an `Option`. A body larger than the server's `maxBodyBytes` is answered
@@ -87,12 +102,12 @@ carrying its own status:
 
 ```avin
 import avin.net.http.Response
-import dev.turbineserver.turbine.Reply
+import dev.turbineserver.turbine.{Reply, StatusError}
 
 data Taken(name: string)
 
 impl Reply for Taken
-  toReply() -> Response = Response.text(409, s"$name is taken\n")
+  toReply() -> Result[Response, StatusError] = Ok(Response.text(409, s"$name is taken\n"))
 
 signUp(u: NewUser) -> Result[Json[User], Taken] =
   if u.name == "root" then Err(Taken(u.name)) else Ok(Json(User(5, u.name), status = 201))
@@ -101,7 +116,8 @@ val signups = router
   post("/signups", (u: Json[NewUser]) -> signUp(u.value))
 ```
 
-A router's middleware wraps a refused body's `415` or `400` as it wraps the handler's reply.
+A router's middleware wraps a refused body's `415` or `400` as it wraps the handler's reply, and the
+format in scope renders the error before the middleware sees the response.
 
 ## Tests
 
