@@ -8,6 +8,8 @@ module tests
 import avin.net.http.Response
 import dev.avinlang.json.JsonDecoder
 import dev.turbineserver.json_body.{Json, jsonReply}
+import dev.turbineserver.json_body.testing.jsonOf
+import dev.turbineserver.turbine.testing.TestClient
 import dev.turbineserver.turbine.{errorFormat, get, post, put, Reply, router, StatusError}
 
 val readmeApi = router
@@ -120,6 +122,14 @@ readmeReplies()
     "201 application/json {\"id\":1,\"name\":\"a\"}"
   )
   assertEq(show(jsonReply(201, User(1, "a"))), show(replied(Json(User(1, "a"), status = 201))))
+
+@test("README: `withJson` sends a value and `jsonOf` decodes the response")
+readmeTesting()
+  val table = compiled(readmeApi)
+  val client = TestClient(table)
+  val response = client.request("POST", "/users").withJson(NewUser("Ada", "ada@example.com")).send()
+  val user = jsonOf[User](response)
+  assertEq(user, Ok(User(1, "Ada")))
 
 @test("README: a `Result` answers with its side, the error with its own status")
 readmeResult()
