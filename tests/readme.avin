@@ -6,6 +6,7 @@ module tests
 // with an error of its own status. `NewUser` and `User` are the README's, in `support.avin`; the
 // middleware claim is tested in `turbine.avin`.
 import avin.net.http.Response
+import dev.avinlang.json
 import dev.avinlang.json.JsonDecoder
 import dev.turbineserver.json_body.{Json, jsonReply}
 import dev.turbineserver.json_body.testing.jsonOf
@@ -78,7 +79,7 @@ readmeTypes()
     assertEq(table.handle(carrying("POST", "/users", readmeAda, Some(t))).status, 415)
 
 val readmeFormattedApp = router
-  errorFormat((e, _) -> Response.json(e.status, s"{\"error\":\"${e.detail}\"}"))
+  errorFormat((e, _) -> Response.json(e.status, json.Json.obj(("error", json.Json.str(e.detail))).render))
   post("/users", (u: Json[NewUser]) -> Json(User(1, u.value.name), status = 201))
 
 @test("README: the refusals as shown")
@@ -104,6 +105,13 @@ readmeFormatted()
     show(table.handle(carrying("POST", "/users", "{\"name\": 1, \"email\": \"e\"}"))),
     "400 application/json {\"error\":\"invalid JSON body: expected a string, found a number at name (line 1, column 10)\"}"
   )
+
+@test("README: the error format escapes what a refusal quotes from the request")
+readmeFormattedEscapes()
+  val r = compiled(readmeFormattedApp).handle(carrying("POST", "/users", readmeAda, Some("a\"b")))
+  assertEq(r.status, 415)
+  assertEq(json.parse(r.text).map(j -> j.render), Ok(r.text))
+  assert(r.text.contains("a\\\"b"))
 
 @test("README: a field absent from the body takes its default, and a key no field has is skipped")
 readmeDefaults()

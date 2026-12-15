@@ -75,12 +75,16 @@ To answer them as JSON, set a format on the router:
 
 ```avin
 import avin.net.http.Response
+import dev.avinlang.json
 import dev.turbineserver.turbine.errorFormat
 
 val formatted = router
-  errorFormat((e, _) -> Response.json(e.status, s"{\"error\":\"${e.detail}\"}"))
+  errorFormat((e, _) -> Response.json(e.status, json.Json.obj(("error", json.Json.str(e.detail))).render))
   post("/users", (u: Json[NewUser]) -> Json(User(1, u.value.name), status = 201))
 ```
+
+The [problem-json](https://github.com/turbineserver/problem-json) add-on is such a format, for
+RFC 9457's `application/problem+json`.
 
 A `Json[T]` reply is not an error and no format touches it.
 
