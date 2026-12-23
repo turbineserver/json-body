@@ -5,6 +5,7 @@ module tests
 // wrong and where; answered as `Reply` says, of the type `application/json`: a `Json` with `200`, a
 // `Created` with `201` and its `Location`, an `Accepted` with `202`, and a `JsonStatus` with its own.
 import avin.net.http.{Response, ServerRequest}
+import dev.avinlang.json.{JsonDecoder, JsonEncoder}
 import dev.turbineserver.json_body.{Accepted, Created, Json, jsonContentType, jsonReply, JsonStatus}
 import dev.turbineserver.turbine.{FromBody, Input, Reply, Source, StatusError}
 
@@ -223,3 +224,20 @@ readThenAnswered()
     carrying("POST", "/", "{\"street\": \"s\", \"city\": \"t\"}")
   ).ok.get
   assertEq(show(replied(read)), "200 application/json {\"street\":\"s\",\"city\":\"t\"}")
+
+// A partial update: each field may be absent, `null` or a value.
+data Patch(title: Option[Option[string]]) derives JsonEncoder, JsonDecoder
+
+@test("an `Option[Option[A]]` field of a body tells an absent key from `null`")
+patchBody()
+  val read = (body: string) ->
+    readAs[Json[Patch]](carrying("POST", "/", body)).ok.map(p -> p.value)
+  assertEq(read("{}"), Some(Patch(None)))
+  assertEq(read("{\"title\": null}"), Some(Patch(Some(None))))
+  assertEq(read("{\"title\": \"t\"}"), Some(Patch(Some(Some("t")))))
+
+@test("an `Option[Option[A]]` field of a reply is left out when `None` and `null` when `Some(None)`")
+patchReply()
+  assertEq(replied(Json(Patch(None))).text, "{}")
+  assertEq(replied(Json(Patch(Some(None)))).text, "{\"title\":null}")
+  assertEq(replied(Json(Patch(Some(Some("t"))))).text, "{\"title\":\"t\"}")

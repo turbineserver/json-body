@@ -7,7 +7,7 @@ import avin.net.http.Response
 import dev.avinlang.json.http.{BodyError, Malformed, UnsupportedType}
 import dev.turbineserver.json_body.{Created, Json}
 import dev.turbineserver.json_body.testing.jsonOf
-import dev.turbineserver.turbine.{get, post, router, Router}
+import dev.turbineserver.turbine.{errorFormat, get, post, router, Router}
 import dev.turbineserver.turbine.testing.TestClient
 
 val order = Order("c", Address("s", "t"), Vector(Address("u", "v")), Vector(1, 2))
@@ -118,3 +118,16 @@ roundTrip()
     )
     assertEq(c.request("POST", "/users").withJson(Address("s", "t")).send().status, 400)
     assertEq(refusal(c.get("/plain")), "type text/plain; charset=utf-8")
+
+@test("a body past `maxBodyBytes` is a `413` in the root's error format, the server's reason its detail")
+tooLargeInTheRootFormat()
+  val app = router
+    errorFormat(lineFormat)
+    post("/users", (u: Json[NewUser]) -> Json(u.value))
+  val served = TestClient.served(compiled(app), maxBodyBytes = 8)
+  defer served.close()
+  val refused = served.request("POST", "/users").withJson(NewUser("Ada", "a@x.org")).send()
+  assertEq(
+    s"${refused.status} ${refused.text}",
+    "413 error 413: the body is over the limit of 8 bytes -",
+  )

@@ -8,9 +8,9 @@ turbine `StatusError` before the handler runs, never a trap, rendered by the rou
 
 ```hocon
 dependencies {
-  turbine { git = "github.com/turbineserver/turbine", version = "0.0.19" }
-  json-body { git = "github.com/turbineserver/json-body", version = "0.0.8" }
-  json { git = "github.com/avin-lang/json", version = "0.0.10" }
+  turbine { git = "github.com/turbineserver/turbine", version = "0.0.24" }
+  json-body { git = "github.com/turbineserver/json-body", version = "0.0.9" }
+  json { git = "github.com/avin-lang/json", version = "0.0.11" }
 }
 ```
 
@@ -90,8 +90,11 @@ RFC 9457's `application/problem+json`.
 A JSON reply is not an error and no format touches it.
 
 Fields are read in any order, and a key no field has is skipped; a field absent from the body takes
-its default, or `None` for an `Option`. A body larger than the server's `maxBodyBytes` is answered
-`413` by the server before turbine sees it.
+its default, or `None` for an `Option`. An `Option[Option[A]]` field, as a partial update has, tells
+an absent key (`None`) from `null` (`Some(None)`), and a reply leaves the key out for `None` and
+writes `null` for `Some(None)`. A body larger than the server's `maxBodyBytes` is answered `413`
+before any route has the request, in the root router's `ErrorFormat`, the server's reason its
+`detail`.
 
 ## Replies
 

@@ -6,6 +6,8 @@ module tests
 // type: `200`, `201` for `Created`, `202` for `Accepted` and none for `JsonStatus`. Nested
 // types, a recursive type, `Option` fields, renamed keys, routes with only a body or only a reply, the
 // combinators wrapping a reply, and the schema read back from a `Content` by its type.
+import avin.time.Date
+import avin.uuid.Uuid
 import dev.avinlang.json
 import dev.avinlang.json.{JsonDecoder, JsonEncoder, JsonKey, JsonOmitNone, JsonSchema, SchemaType}
 
@@ -287,3 +289,22 @@ stillAnswers()
     "201 application/json {\"id\":1,\"name\":\"Ada\"}",
   )
   assertEq(table.handle(carrying("POST", "/users", "{}", Some("text/plain"))).status, 415)
+
+// A whole number of any size, a date and an id, each with its own kind of schema.
+data Receipt(total: BigInt, due: Date, id: Uuid) derives JsonEncoder, JsonDecoder
+
+@test("a `BigInt` is described as an integer, and a date and an id as strings of their formats")
+integerAndFormats()
+  val app = router
+    post("/receipts", (r: Json[Receipt]) -> Json(r.value))
+  val e = endpointOf(app, "POST", "/receipts")
+  for s in [bodySchema(e), replySchema(e)]
+    val fields = s.definition("tests.Receipt").get.variants(0).fields
+    assertEq(
+      fields.map(f -> f.schema),
+      [SchemaType.IntegerType, SchemaType.FormatType("date"), SchemaType.FormatType("uuid")],
+    )
+    val rendered = s.toJson().render
+    assertEq(rendered.contains("\"total\":{\"type\":\"integer\"}"), true)
+    assertEq(rendered.contains("\"due\":{\"type\":\"string\",\"format\":\"date\"}"), true)
+    assertEq(rendered.contains("\"id\":{\"type\":\"string\",\"format\":\"uuid\"}"), true)
