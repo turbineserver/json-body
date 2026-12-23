@@ -101,9 +101,9 @@ answers(app: (Counter) -> Router)
     true,
   )
   assertEq(
-    table.handle(
-      carrying("POST", "/users", "{\"name\": \"a\"}")
-    ).text.startsWith("invalid JSON body: missing field"),
+    table.handle(carrying(
+      "POST", "/users", "{\"name\": \"a\"}"
+    )).text.startsWith("invalid JSON body: missing field"),
     true,
   )
   val empty = table.handle(carrying("POST", "/users", ""))
@@ -185,9 +185,7 @@ formatted(app: Router)
   val wrongField = table.handle(carrying("POST", "/users", "{\"name\": 1, \"email\": \"e\"}"))
   assertEq(wrongField.status, 400)
   assertEq(
-    wrongField.text.startsWith(
-      "error 400: invalid JSON body: expected a string, found a number at name ("
-    ),
+    wrongField.text.startsWith("error 400: invalid JSON body: expected a string, found a number at name ("),
     true,
   )
   assertEq(wrongField.text.endsWith(" POST"), true)
@@ -213,16 +211,13 @@ formatRendersErrorsBuilt()
 
 @test("the block form and the builder form list the same routes")
 sameEndpoints()
-  val listing = (t: RouteTable) -> t.endpoints.map(
-    e -> s"${e.method} ${e.pattern} ${e.middleware.size}"
-  )
+  val listing = (t: RouteTable) -> t.endpoints.map(e ->
+    s"${e.method} ${e.pattern} ${e.middleware.size}")
   val block = compiled(blockApp(Counter()))
   assertEq(listing(block).size, 8)
   assertEq(listing(compiled(builtApp(Counter()))), listing(block))
 
-@test(
-  "through a server: a body decoded and answered, another type refused, a malformed body refused"
-)
+@test("through a server: a body decoded and answered, another type refused, a malformed body refused")
 throughServer()
   val client = TestClient.served(compiled(blockApp(Counter())))
   defer client.close()

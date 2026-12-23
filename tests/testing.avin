@@ -37,20 +37,16 @@ refusal(r: Response) -> string = jsonOf[User](r) match
 
 @test("`jsonOf` decodes a JSON response into the type")
 decodes()
-  val response = client().request("POST", "/users").json(
-    "{\"name\": \"Ada\", \"email\": \"a@x.org\"}"
-  ).send()
+  val response =
+    client().request("POST", "/users").json("{\"name\": \"Ada\", \"email\": \"a@x.org\"}").send()
   assertEq(response.status, 201)
   assertEq(jsonOf[User](response), Ok(User(1, "Ada")))
 
 @test("`jsonOf` accepts a `+json` type and a type with parameters")
 decodesJsonTypes()
   assertEq(jsonOf[User](client().get("/vendor")), Ok(User(2, "v")))
-  val parameters = Response.bytes(
-    200,
-    "{\"id\":3,\"name\":\"p\"}".utf8,
-    "Application/JSON; charset=utf-8",
-  )
+  val parameters =
+    Response.bytes(200, "{\"id\":3,\"name\":\"p\"}".utf8, "Application/JSON; charset=utf-8")
   assertEq(jsonOf[User](parameters), Ok(User(3, "p")))
 
 @test("`jsonOf` of a response that is not JSON's type is an `UnsupportedType` naming it")

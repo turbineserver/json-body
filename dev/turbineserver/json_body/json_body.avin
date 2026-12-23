@@ -59,9 +59,8 @@ statusError(error: BodyError) -> StatusError = error match
 // body, or the decoder's error with the path to the value at fault.
 bodyOf[T: JsonDecoder](r: ServerRequest) -> Result[T, StatusError]
   val contentType = r.header("Content-Type")
-  if not contentType.exists(t -> isJsonType(t)) then return Err(
-    statusError(UnsupportedType(contentType))
-  )
+  if not contentType.exists(t -> isJsonType(t))
+    return Err(statusError(UnsupportedType(contentType)))
   if r.body.length == 0 then return Err(StatusError(400, "invalid JSON body: the body is empty"))
   json.decode[T](r.body).mapErr(e -> statusError(Malformed(e)))
 

@@ -77,25 +77,22 @@ val described = router
   post("/renamed", (r: Json[Renamed]) -> Json(r.value))
   get("/maybe/:id", (id: long) -> if id == 0 then None else Some(Json(User(id, "someone"))))
 
-@test(
-  "a route with a `Json` body and a `Json` reply describes both, decoder's and encoder's schema"
-)
+@test("a route with a `Json` body and a `Json` reply describes both, decoder's and encoder's schema")
 bodyAndReply()
   val e = endpointOf(described, "POST", "/users")
   assertEq(
     e.signature.get.body,
-    Some(
-      RequestBody(
-        false,
-        Vector(Content("application/json").withValue(json.decoderSchema[NewUser]())),
-      )
-    ),
+    Some(RequestBody(
+      false,
+      Vector(Content("application/json").withValue(json.decoderSchema[NewUser]())),
+    )),
   )
   assertEq(
     e.signature.get.answers,
-    Vector(
-      Answer(Some(201), Some(Content("application/json").withValue(json.encoderSchema[User]())))
-    ),
+    Vector(Answer(
+      Some(201),
+      Some(Content("application/json").withValue(json.encoderSchema[User]())),
+    )),
   )
   assertEq(bodySchema(e).root, SchemaType.RefType("tests.NewUser"))
   assertEq(bodySchema(e).closed, false)
@@ -141,9 +138,8 @@ noStatus()
 
 @test("every JSON reply type answers the same content, `replyContent[T]()`")
 sameContent()
-  val contents = Vector("/users", "/located", "/jobs").map(
-    p -> endpointOf(described, "POST", p).signature.get.answers(0).content
-  )
+  val contents = Vector("/users", "/located", "/jobs").map(p ->
+    endpointOf(described, "POST", p).signature.get.answers(0).content)
     :+ endpointOf(described, "PUT", "/stored/:id").signature.get.answers(0).content
   assertEq(contents.distinct, Vector(Some(replyContent[User]())))
 
@@ -231,9 +227,7 @@ optionCreated()
     Vector(Answer(Some(201), Some(replyContent[User]())), Answer(Some(404), None)),
   )
 
-@test(
-  "a `Result` of a `Created` reply describes `201`, and an error type saying nothing adds nothing"
-)
+@test("a `Result` of a `Created` reply describes `201`, and an error type saying nothing adds nothing")
 resultReply()
   val app = router
     post("/signups", (u: Json[NewUser]) -> signUp(u.value))

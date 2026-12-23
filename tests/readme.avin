@@ -84,9 +84,9 @@ readmeRules()
   val wrongType = table.handle(carrying("POST", "/users", "{\"name\": 1, \"email\": \"e\"}"))
   assertEq(wrongType.text.contains(" at name ("), true)
   assertEq(
-    table.handle(
-      carrying("POST", "/users", "{\"name\": \"a\"}")
-    ).text.startsWith("invalid JSON body: missing field"),
+    table.handle(carrying(
+      "POST", "/users", "{\"name\": \"a\"}"
+    )).text.startsWith("invalid JSON body: missing field"),
     true,
   )
   assertEq(table.handle(carrying("POST", "/users", "[]")).status, 400)
@@ -106,9 +106,8 @@ readmeTypes()
     assertEq(table.handle(carrying("POST", "/users", readmeAda, Some(t))).status, 415)
 
 val readmeFormattedApp = router
-  errorFormat(
-    (e, _) -> Response.json(e.status, json.Json.obj(("error", json.Json.str(e.detail))).render)
-  )
+  errorFormat((e, _) ->
+    Response.json(e.status, json.Json.obj(("error", json.Json.str(e.detail))).render))
   post("/users", (u: Json[NewUser]) -> Created(User(1, u.value.name)))
 
 @test("README: the refusals as shown")
@@ -144,9 +143,10 @@ readmeFormattedEscapes()
 
 @test("README: a field absent from the body takes its default, and a key no field has is skipped")
 readmeDefaults()
-  val read = compiled(
-    router().post("/a", (a: Json[Defaulted]) -> s"${a.value.name} ${a.value.size} ${a.value.note}")
-  )
+  val read = compiled(router().post(
+    "/a",
+    (a: Json[Defaulted]) -> s"${a.value.name} ${a.value.size} ${a.value.note}",
+  ))
   assertEq(read.handle(carrying("POST", "/a", "{\"other\": 1, \"name\": \"n\"}")).text, "n 3 None")
 
 data Defaulted(name: string, size: int = 3, note: Option[string]) derives JsonDecoder
