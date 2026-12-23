@@ -2,10 +2,10 @@ module tests
 
 // `Json[T]` on its own: read from a request as `Input` says, a body of another type a `415`
 // `StatusError` and one that is empty, not JSON or not a `T` a `400` one, its detail saying what is
-// wrong and where; answered as `Reply` says, `200` unless another status is given, of the type
-// `application/json`.
+// wrong and where; answered as `Reply` says, of the type `application/json`: a `Json` with `200`, a
+// `Created` with `201` and its `Location`, an `Accepted` with `202`, and a `JsonStatus` with its own.
 import avin.net.http.{Response, ServerRequest}
-import dev.turbineserver.json_body.{Json, jsonContentType, jsonReply}
+import dev.turbineserver.json_body.{Accepted, Created, Json, jsonContentType, jsonReply, JsonStatus}
 import dev.turbineserver.turbine.{FromBody, Input, Reply, Source, StatusError}
 
 // What `r` reads as, as an `A`.
@@ -31,8 +31,8 @@ readsFromTheBody()
     carrying("POST", "/", "{\"name\": \"Ada\", \"email\": \"ada@example.com\"}")
   )
   assertEq(
-    read.ok.map(u -> s"${u.value.name} ${u.value.email} ${u.status}"),
-    Some("Ada ada@example.com 200"),
+    read.ok.map(u -> s"${u.value.name} ${u.value.email}"),
+    Some("Ada ada@example.com"),
   )
 
 @test("fields are read in any order and a key no field has is skipped")
@@ -156,14 +156,54 @@ replies()
   assertEq(jsonContentType, "application/json")
   assertEq(replied(Json(User(1, "Ada"))).headers.filter(h -> h.0 == "Content-Type").size, 1)
 
-@test("a `Json` reply answers the status it is given")
+@test("a `Created` reply is `201` with the value as compact JSON and no `Location` unless given")
+created()
+  val made = replied(Created(User(2, "B")))
+  assertEq(show(made), "201 application/json {\"id\":2,\"name\":\"B\"}")
+  assertEq(made.reason, "Created")
+  assertEq(made.header("Location"), None)
+  assertEq(made.headers.filter(h -> h.0 == "Content-Type").size, 1)
+
+@test("a `Created` reply given a location names it in one `Location` header")
+createdAt()
+  val made = replied(Created(User(2, "B"), location = Some("/users/2")))
+  assertEq(show(made), "201 application/json {\"id\":2,\"name\":\"B\"}")
+  assertEq(made.header("Location"), Some("/users/2"))
+  assertEq(made.headers.filter(h -> h.0 == "Location").size, 1)
+  assertEq(
+    replied(Created(User(3, "C"), Some("https://example.com/users/3"))).header("Location"),
+    Some("https://example.com/users/3"),
+  )
+
+@test("an `Accepted` reply is `202` with the value as compact JSON")
+accepted()
+  val taken = replied(Accepted(User(4, "D")))
+  assertEq(show(taken), "202 application/json {\"id\":4,\"name\":\"D\"}")
+  assertEq(taken.reason, "Accepted")
+
+@test("a `JsonStatus` reply answers the status its value holds")
 customStatus()
   assertEq(
-    show(replied(Json(User(2, "B"), status = 201))),
+    show(replied(JsonStatus(User(2, "B"), 201))),
     "201 application/json {\"id\":2,\"name\":\"B\"}",
   )
-  assertEq(replied(Json(User(2, "B"), 202)).reason, "Accepted")
+  assertEq(replied(JsonStatus(User(2, "B"), status = 200)).reason, "OK")
+  assertEq(
+    show(replied(JsonStatus(User(3, "C"), 409))),
+    "409 application/json {\"id\":3,\"name\":\"C\"}",
+  )
   assertEq(show(jsonReply(409, User(3, "C"))), "409 application/json {\"id\":3,\"name\":\"C\"}")
+
+@test("every JSON reply of one value has the same body")
+sameBody()
+  val user = User(5, "E")
+  val bodies = Vector(
+    replied(Json(user)).text,
+    replied(Created(user)).text,
+    replied(Accepted(user)).text,
+    replied(JsonStatus(user, 200)).text,
+  )
+  assertEq(bodies.distinct, Vector("{\"id\":5,\"name\":\"E\"}"))
 
 @test("a reply of nested data and vectors, and of a vector itself")
 nestedReplies()

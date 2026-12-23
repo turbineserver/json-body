@@ -5,7 +5,7 @@ module tests
 // handlers, in-process and through a server.
 import avin.net.http.Response
 import dev.avinlang.json.http.{BodyError, Malformed, UnsupportedType}
-import dev.turbineserver.json_body.Json
+import dev.turbineserver.json_body.{Created, Json}
 import dev.turbineserver.json_body.testing.jsonOf
 import dev.turbineserver.turbine.{get, post, router, Router}
 import dev.turbineserver.turbine.testing.TestClient
@@ -15,7 +15,7 @@ val order = Order("c", Address("s", "t"), Vector(Address("u", "v")), Vector(1, 2
 // Routes answering a type, a body that is not JSON, a body of another type and a JSON body of the wrong
 // shape, beside typed handlers taking and answering `Json`.
 testingApp() -> Router = router
-  post("/users", (u: Json[NewUser]) -> Json(User(1, u.value.name), status = 201))
+  post("/users", (u: Json[NewUser]) -> Created(User(1, u.value.name)))
   post("/orders", (o: Json[Order]) -> Json(o.value))
   get("/plain", () -> "hello")
   get("/empty", () -> Response.json(200, ""))

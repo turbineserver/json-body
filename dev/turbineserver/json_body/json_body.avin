@@ -3,17 +3,18 @@ module dev.turbineserver.json_body
 // JSON request bodies and JSON replies for turbine's typed handlers. `Json[T]` is a body input where
 // `T` has a JSON decoder, and a reply where it has an encoder:
 //
-//   post("/users", (u: Json[NewUser]) -> Json(User(1, u.value.name), status = 201))
+//   post("/users", (u: Json[NewUser]) -> Created(User(1, u.value.name)))
 //
 // As an input it reads the request's body: a `Content-Type` that is not JSON's is answered `415`, and
 // a body that is empty, is not JSON or is not a value of `T` is answered `400`. Each is a turbine
 // `StatusError` whose detail says what is wrong, so the `ErrorFormat` in scope renders it as it renders
-// every other error. As a reply it is its `status`, `200` unless given, with `value` encoded
-// as compact JSON of the type `application/json`.
+// every other error. As a reply it is `200` with `value` encoded as compact JSON of the type
+// `application/json`. The status of a JSON reply is its type's: `Created[T]` is `201`, `Accepted[T]`
+// is `202`, and `JsonStatus[T]` is whichever status its value holds.
 //
 // Each describes itself to `Router.endpoints()`: an input's body is `application/json` carrying the
 // `JsonSchema` of what `T`'s decoder reads, and a reply answers `application/json` carrying the
-// `JsonSchema` of what `T`'s encoder writes, with no status, since its value chooses it.
+// `JsonSchema` of what `T`'s encoder writes, with its type's status, or none for a `JsonStatus[T]`.
 
 import avin.net.http.{Response, ServerRequest}
 import dev.avinlang.json
@@ -21,9 +22,20 @@ import dev.avinlang.json.{JsonDecoder, JsonEncoder}
 import dev.avinlang.json.http.{BodyError, isJsonType, Malformed, UnsupportedType}
 import dev.turbineserver.turbine.{Answer, Content, FromBody, Input, Reply, Source, StatusError}
 
-// A value read from a request's body as JSON, or answered as JSON with `status`. The status of a value
-// read from a request is `200`, so a handler may answer the value it was given.
-data Json[T](value: T, status: int = 200)
+// A value read from a request's body as JSON, or answered as JSON with the status `200`, so a handler
+// may answer the value it was given.
+data Json[T](value: T)
+
+// A value answered as JSON with the status `201`, and with a `Location` header naming the resource
+// made where `location` is given.
+data Created[T](value: T, location: Option[string] = None)
+
+// A value answered as JSON with the status `202`: the request is taken, its work not yet done.
+data Accepted[T](value: T)
+
+// A value answered as JSON with whichever `status` it holds, for a route whose status its value
+// chooses, such as a `PUT` answering `201` where it made the resource and `200` where it replaced it.
+data JsonStatus[T](value: T, status: int)
 
 // The content type of every reply.
 val jsonContentType = "application/json"
@@ -69,7 +81,28 @@ impl[T: JsonDecoder] Input for Json[T]
     bodyOf[T](r).map(v -> Json(v))
   static contents() -> Vector[Content] = Vector(requestContent[T]())
 
-// The status of a reply is its value's, not its type's, so its answer gives none.
+// The one answer of a JSON reply of a `T`: `status`, `None` where the value chooses it, and
+// `replyContent[T]()`.
+jsonAnswers[T: JsonEncoder](status: Option[int]) -> Vector[Answer] =
+  Vector(Answer(status, Some(replyContent[T]())))
+
 impl[T: JsonEncoder] Reply for Json[T]
+  toReply() -> Result[Response, StatusError] = Ok(jsonReply(200, value))
+  static answers() -> Vector[Answer] = jsonAnswers[T](Some(200))
+
+impl[T: JsonEncoder] Reply for Created[T]
+  toReply() -> Result[Response, StatusError] =
+    val reply = jsonReply(201, value)
+    Ok(location match
+      Some(l) -> reply.withHeader("Location", l)
+      None -> reply)
+  static answers() -> Vector[Answer] = jsonAnswers[T](Some(201))
+
+impl[T: JsonEncoder] Reply for Accepted[T]
+  toReply() -> Result[Response, StatusError] = Ok(jsonReply(202, value))
+  static answers() -> Vector[Answer] = jsonAnswers[T](Some(202))
+
+// The status of this reply is its value's, not its type's, so its answer gives none.
+impl[T: JsonEncoder] Reply for JsonStatus[T]
   toReply() -> Result[Response, StatusError] = Ok(jsonReply(status, value))
-  static answers() -> Vector[Answer] = Vector(Answer(None, Some(replyContent[T]())))
+  static answers() -> Vector[Answer] = jsonAnswers[T](None)

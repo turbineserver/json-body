@@ -2,12 +2,16 @@ module tests
 
 // What `Json` says of itself to `Router.endpoints()`: a body read as `Json[T]` is `application/json`
 // carrying the `JsonSchema` of what `T`'s decoder reads, and a `Json[T]` reply answers
-// `application/json` carrying the `JsonSchema` of what `T`'s encoder writes, with no status. Nested
+// `application/json` carrying the `JsonSchema` of what `T`'s encoder writes, with the status of its
+// type: `200`, `201` for `Created`, `202` for `Accepted` and none for `JsonStatus`. Nested
 // types, a recursive type, `Option` fields, renamed keys, routes with only a body or only a reply, the
 // combinators wrapping a reply, and the schema read back from a `Content` by its type.
 import dev.avinlang.json
 import dev.avinlang.json.{JsonDecoder, JsonEncoder, JsonKey, JsonOmitNone, JsonSchema, SchemaType}
-import dev.turbineserver.json_body.{Json, replyContent, requestContent}
+
+import dev.turbineserver.json_body.{
+  Accepted, Created, Json, JsonStatus, replyContent, requestContent
+}
 
 import dev.turbineserver.turbine.{
   Answer, Content, Endpoint, get, post, put, RequestBody, router, Router
@@ -57,8 +61,12 @@ fieldsOf(s: JsonSchema, name: string) -> Vector[(string, bool)] =
   s.definition(name).get.variants(0).fields.map(f -> (f.key, f.required))
 
 val described = router
-  post("/users", (u: Json[NewUser]) -> Json(User(1, u.value.name), status = 201))
+  post("/users", (u: Json[NewUser]) -> Created(User(1, u.value.name)))
   put("/users/:id", (id: long, u: Json[NewUser]) -> Json(User(id, u.value.name)))
+  post("/located", (u: Json[NewUser]) -> Created(User(1, u.value.name), Some("/users/1")))
+  post("/jobs", (u: Json[NewUser]) -> Accepted(User(1, u.value.name)))
+  put("/stored/:id", (id: long, u: Json[NewUser]) -> JsonStatus(User(id, u.value.name), 201))
+  get("/made/:id", (id: long) -> if id == 0 then None else Some(Created(User(id, "someone"))))
   get("/users/:id", (id: long) -> Json(User(id, "someone")))
   post("/notes", (u: Json[NewUser]) -> "noted")
   post("/orders", (o: Json[Order]) -> Json(o.value))
@@ -83,7 +91,9 @@ bodyAndReply()
   )
   assertEq(
     e.signature.get.answers,
-    Vector(Answer(None, Some(Content("application/json").withValue(json.encoderSchema[User]())))),
+    Vector(
+      Answer(Some(201), Some(Content("application/json").withValue(json.encoderSchema[User]())))
+    ),
   )
   assertEq(bodySchema(e).root, SchemaType.RefType("tests.NewUser"))
   assertEq(bodySchema(e).closed, false)
@@ -99,10 +109,41 @@ rendered()
   assertEq(replySchema(e).toJson().render, json.encoderSchema[User]().toJson().render)
   assertEq(replySchema(e).toJson().render.contains("\"$ref\":\"#/$defs/tests.User\""), true)
 
-@test("the reply's answer has no status, whatever status the handler gives")
+// The status of the only answer of `method` and `pattern` in `described`.
+statusOf(method: string, pattern: string) -> Option[int]
+  val answers = endpointOf(described, method, pattern).signature.get.answers
+  assertEq(answers.length, 1)
+  answers(0).status
+
+@test("a `Json` reply's answer is `200`")
+jsonStatus()
+  assertEq(statusOf("GET", "/users/:id"), Some(200))
+  assertEq(statusOf("PUT", "/users/:id"), Some(200))
+  assertEq(statusOf("POST", "/orders"), Some(200))
+
+@test("a `Created` reply's answer is `201`, with a location or without")
+createdStatus()
+  assertEq(statusOf("POST", "/users"), Some(201))
+  assertEq(statusOf("POST", "/located"), Some(201))
+  assertEq(replySchema(endpointOf(described, "POST", "/located")), json.encoderSchema[User]())
+
+@test("an `Accepted` reply's answer is `202`")
+acceptedStatus()
+  assertEq(statusOf("POST", "/jobs"), Some(202))
+  assertEq(replySchema(endpointOf(described, "POST", "/jobs")), json.encoderSchema[User]())
+
+@test("a `JsonStatus` reply's answer has no status, whatever status its value holds")
 noStatus()
-  assertEq(endpointOf(described, "POST", "/users").signature.get.answers(0).status, None)
-  assertEq(endpointOf(described, "GET", "/users/:id").signature.get.answers(0).status, None)
+  assertEq(statusOf("PUT", "/stored/:id"), None)
+  assertEq(replySchema(endpointOf(described, "PUT", "/stored/:id")), json.encoderSchema[User]())
+
+@test("every JSON reply type answers the same content, `replyContent[T]()`")
+sameContent()
+  val contents = Vector("/users", "/located", "/jobs").map(
+    p -> endpointOf(described, "POST", p).signature.get.answers(0).content
+  )
+    :+ endpointOf(described, "PUT", "/stored/:id").signature.get.answers(0).content
+  assertEq(contents.distinct, Vector(Some(replyContent[User]())))
 
 @test("a body beside a path input is described, and the path input stays a parameter")
 bodyBesidePath()
@@ -178,24 +219,48 @@ renamedKeys()
 optionReply()
   assertEq(
     endpointOf(described, "GET", "/maybe/:id").signature.get.answers,
-    Vector(Answer(None, Some(replyContent[User]())), Answer(Some(404), None)),
+    Vector(Answer(Some(200), Some(replyContent[User]())), Answer(Some(404), None)),
+  )
+
+@test("an `Option` of a `Created` reply describes `201` and the `404` of `None`")
+optionCreated()
+  assertEq(
+    endpointOf(described, "GET", "/made/:id").signature.get.answers,
+    Vector(Answer(Some(201), Some(replyContent[User]())), Answer(Some(404), None)),
   )
 
 @test(
-  "a `Result` of a `Json` reply describes the reply, and an error type saying nothing adds nothing"
+  "a `Result` of a `Created` reply describes `201`, and an error type saying nothing adds nothing"
 )
 resultReply()
   val app = router
     post("/signups", (u: Json[NewUser]) -> signUp(u.value))
   val e = endpointOf(app, "POST", "/signups")
-  assertEq(e.signature.get.answers, Vector(Answer(None, Some(replyContent[User]()))))
+  assertEq(e.signature.get.answers, Vector(Answer(Some(201), Some(replyContent[User]()))))
   assertEq(bodySchema(e), json.decoderSchema[NewUser]())
+
+@test("a `Result` of two JSON reply types describes each with its own status")
+resultOfTwo()
+  val app = router
+    put(
+      "/users/:id",
+      (id: long, u: Json[NewUser]) ->
+        if id == 0 then Err(Accepted(u.value)) else Ok(Created(User(id, u.value.name))),
+    )
+  val answers = endpointOf(app, "PUT", "/users/:id").signature.get.answers
+  assertEq(
+    answers,
+    Vector(
+      Answer(Some(201), Some(replyContent[User]())),
+      Answer(Some(202), Some(replyContent[NewUser]())),
+    ),
+  )
 
 @test("a router built rather than declared by blocks describes the same")
 builtForm()
   val built = router().post(
     "/users",
-    (u: Json[NewUser]) -> Json(User(1, u.value.name), status = 201),
+    (u: Json[NewUser]) -> Created(User(1, u.value.name)),
   )
   val e = endpointOf(built, "POST", "/users")
   assertEq(e.signature.get.body, endpointOf(described, "POST", "/users").signature.get.body)

@@ -2,34 +2,53 @@ module tests
 
 // The README's examples: the router of a `POST`, a `PUT` beside a path input and a `GET`, answered as
 // the README says; the same route built; the request rules table, row by row; the refusals as the
-// README shows them; defaults and skipped keys; replies, another status, `jsonReply`; and a `Result`
-// with an error of its own status; and a route's description. `NewUser` and `User` are the README's, in `support.avin`; the
-// middleware claim is tested in `turbine.avin`.
+// README shows them; defaults and skipped keys; the replies table, row by row, a status the value
+// chooses, a status of a program's own, `jsonReply`; a `Result` with an error of its own status; and
+// a route's description. `NewUser` and `User` are the README's, in `support.avin`; the middleware
+// claim is tested in `turbine.avin`.
 import avin.net.http.Response
 import dev.avinlang.json
-import dev.avinlang.json.{JsonDecoder, JsonSchema}
-import dev.turbineserver.json_body.{Json, jsonReply, replyContent, requestContent}
+import dev.avinlang.json.{JsonDecoder, JsonEncoder, JsonSchema}
 import dev.turbineserver.json_body.testing.jsonOf
 import dev.turbineserver.turbine.testing.TestClient
-import dev.turbineserver.turbine.{errorFormat, get, post, put, Reply, router, StatusError}
+
+import dev.turbineserver.json_body.{
+  Accepted, Created, Json, jsonAnswers, jsonReply, JsonStatus, replyContent, requestContent
+}
+
+import dev.turbineserver.turbine.{
+  Answer, errorFormat, get, post, put, Reply, router, StatusError
+}
 
 val readmeApi = router
-  post("/users", (u: Json[NewUser]) -> Json(User(1, u.value.name), status = 201))
+  post("/users", (u: Json[NewUser]) -> Created(User(1, u.value.name)))
   put("/users/:id", (id: long, u: Json[NewUser]) -> Json(User(id, u.value.name)))
   get("/users/:id", (id: long) -> Json(User(id, "someone")))
 
-val readmeBuilt = router().post(
-  "/users",
-  (u: Json[NewUser]) -> Json(User(1, u.value.name), status = 201),
-)
+val readmeBuilt = router().post("/users", (u: Json[NewUser]) -> Created(User(1, u.value.name)))
 
 data ReadmeTaken(name: string)
 
 impl Reply for ReadmeTaken
   toReply() -> Result[Response, StatusError] = Ok(Response.text(409, s"$name is taken\n"))
 
-readmeSignUp(u: NewUser) -> Result[Json[User], ReadmeTaken] =
-  if u.name == "root" then Err(ReadmeTaken(u.name)) else Ok(Json(User(5, u.name), status = 201))
+readmeSignUp(u: NewUser) -> Result[Created[User], ReadmeTaken] =
+  if u.name == "root" then Err(ReadmeTaken(u.name)) else Ok(Created(User(5, u.name)))
+
+readmeKnown(id: long) -> bool = id <= 100
+
+val readmeStored = router
+  put(
+    "/users/:id",
+    (id: long, u: Json[NewUser]) ->
+      JsonStatus(User(id, u.value.name), if readmeKnown(id) then 200 else 201),
+  )
+
+data Invalid(problems: Vector[string]) derives JsonEncoder
+
+impl Reply for Invalid
+  toReply() -> Result[Response, StatusError] = Ok(jsonReply(422, self))
+  static answers() -> Vector[Answer] = jsonAnswers[Invalid](Some(422))
 
 val readmeSignups = router
   post("/signups", (u: Json[NewUser]) -> readmeSignUp(u.value))
@@ -90,7 +109,7 @@ val readmeFormattedApp = router
   errorFormat(
     (e, _) -> Response.json(e.status, json.Json.obj(("error", json.Json.str(e.detail))).render)
   )
-  post("/users", (u: Json[NewUser]) -> Json(User(1, u.value.name), status = 201))
+  post("/users", (u: Json[NewUser]) -> Created(User(1, u.value.name)))
 
 @test("README: the refusals as shown")
 readmeRefusals()
@@ -132,14 +151,61 @@ readmeDefaults()
 
 data Defaulted(name: string, size: int = 3, note: Option[string]) derives JsonDecoder
 
-@test("README: replies are `200` unless given a status, and `jsonReply` is the same response")
+// The status the only answer of a reply type `A` describes.
+describedStatus[A: Reply]() -> Option[int]
+  val answers = A.answers()
+  assertEq(answers.length, 1)
+  answers(0).status
+
+@test("README: the replies table, row by row: each status, and what the description says")
 readmeReplies()
-  assertEq(show(replied(Json(User(1, "a")))), "200 application/json {\"id\":1,\"name\":\"a\"}")
+  val body = "application/json {\"id\":1,\"name\":\"a\"}"
+  assertEq(show(replied(Json(User(1, "a")))), s"200 $body")
+  assertEq(describedStatus[Json[User]](), Some(200))
+  assertEq(show(replied(Created(User(1, "a")))), s"201 $body")
+  assertEq(replied(Created(User(1, "a"))).header("Location"), None)
+  val located = replied(Created(User(1, "a"), location = Some("/users/1")))
+  assertEq(s"${show(located)} ${located.header("Location")}", s"201 $body Some(/users/1)")
+  assertEq(describedStatus[Created[User]](), Some(201))
+  assertEq(show(replied(Accepted(User(1, "a")))), s"202 $body")
+  assertEq(describedStatus[Accepted[User]](), Some(202))
+  assertEq(show(replied(JsonStatus(User(1, "a"), 203))), s"203 $body")
+  assertEq(describedStatus[JsonStatus[User]](), None)
+
+@test("README: `jsonReply` is the same response as a `JsonStatus`")
+readmeJsonReply()
+  assertEq(show(jsonReply(201, User(1, "a"))), show(replied(JsonStatus(User(1, "a"), 201))))
+
+@test("README: a `Json` read from a request answers as itself, `200`")
+readmeAnswersItself()
+  val echo = compiled(router().post("/echo", (u: Json[User]) -> u))
   assertEq(
-    show(replied(Json(User(1, "a"), status = 201))),
-    "201 application/json {\"id\":1,\"name\":\"a\"}",
+    show(echo.handle(carrying("POST", "/echo", "{\"id\": 2, \"name\": \"b\"}"))),
+    "200 application/json {\"id\":2,\"name\":\"b\"}",
   )
-  assertEq(show(jsonReply(201, User(1, "a"))), show(replied(Json(User(1, "a"), status = 201))))
+
+@test("README: a `PUT` answering `201` or `200` by its value, described with no status")
+readmeStoredByValue()
+  val table = compiled(readmeStored)
+  assertEq(
+    show(table.handle(carrying("PUT", "/users/7", readmeAda))),
+    "200 application/json {\"id\":7,\"name\":\"Ada\"}",
+  )
+  assertEq(
+    show(table.handle(carrying("PUT", "/users/101", readmeAda))),
+    "201 application/json {\"id\":101,\"name\":\"Ada\"}",
+  )
+  val answers = readmeStored.endpoints()(0).signature.get.answers
+  assertEq(answers, Vector(Answer(None, Some(replyContent[User]()))))
+
+@test("README: a reply type of a program's own answers and describes its own status")
+readmeOwnStatus()
+  assertEq(
+    show(replied(Invalid(Vector("name is empty")))),
+    "422 application/json {\"problems\":[\"name is empty\"]}",
+  )
+  assertEq(describedStatus[Invalid](), Some(422))
+  assertEq(Invalid.answers()(0).content, Some(replyContent[Invalid]()))
 
 @test("README: `withJson` sends a value and `jsonOf` decodes the response")
 readmeTesting()
@@ -172,7 +238,7 @@ readmeDescribing()
   assertEq(writes.toJson().render, json.encoderSchema[User]().toJson().render)
   assertEq(reads.closed, false)
   assertEq(writes.closed, true)
-  assertEq(create.answers.map(a -> a.status), [None])
+  assertEq(create.answers.map(a -> a.status), [Some(201)])
   assertEq(create.body.get.contents.length, 1)
   assertEq(requestContent[NewUser](), create.body.get.contents(0))
   assertEq(Some(replyContent[User]()), create.answers(0).content)

@@ -1,12 +1,13 @@
 module tests
 
 // `Json` in compiled turbine route tables, declared by blocks and built: a body decoded and answered,
-// a refused body answered before the handler runs, a reply's status and type, a body beside a path
-// input, a `Result` of a `Json` reply, middleware around refusals and replies alike, and a request
+// a refused body answered before the handler runs, the status and type of each reply type (`Json`,
+// `Created` with its `Location`, `Accepted`, `JsonStatus`), a body beside a path input, a `Result` of a
+// `Created` reply, middleware around refusals and replies alike, and a request
 // through a server.
 import avin.net.http.{Handler, Response}
 import avin.threads.Atomic
-import dev.turbineserver.json_body.Json
+import dev.turbineserver.json_body.{Accepted, Created, Json, JsonStatus}
 import dev.turbineserver.turbine.testing.TestClient
 
 import dev.turbineserver.turbine.{
@@ -24,8 +25,12 @@ impl Reply for Taken
   toReply() -> Result[Response, StatusError] = Ok(Response.text(409, s"${name} is taken\n"))
 
 // A new user, or `Taken` for the name `root`.
-signUp(u: NewUser) -> Result[Json[User], Taken] =
-  if u.name == "root" then Err(Taken(u.name)) else Ok(Json(User(5, u.name), status = 201))
+signUp(u: NewUser) -> Result[Created[User], Taken] =
+  if u.name == "root" then Err(Taken(u.name)) else Ok(Created(User(5, u.name)))
+
+// The user stored under `id`: `201` where `id` is new, `200` where it replaces one.
+stored(id: long, u: NewUser) -> JsonStatus[User] =
+  JsonStatus(User(id, u.name), if id > 100 then 201 else 200)
 
 // The user `u` makes, counting the request on `counter`.
 welcome(counter: Counter, u: NewUser) -> Json[User]
@@ -39,7 +44,9 @@ val marked: Middleware = next -> request -> next(request).withHeader("X-Marked",
 blockApp(counter: Counter) -> Router = router
   use(marked)
   post("/users", (u: Json[NewUser]) -> welcome(counter, u.value))
-  post("/created", (u: Json[NewUser]) -> Json(User(2, u.value.name), status = 201))
+  post("/created", (u: Json[NewUser]) -> Created(User(2, u.value.name), Some("/users/2")))
+  post("/jobs", (u: Json[NewUser]) -> Accepted(User(3, u.value.name)))
+  put("/stored/:id", (id: long, u: Json[NewUser]) -> stored(id, u.value))
   post("/orders", (o: Json[Order]) -> Json(o.value))
   put("/users/:id", (id: long, u: Json[NewUser]) -> Json(User(id, u.value.email)))
   post("/signups", (u: Json[NewUser]) -> signUp(u.value))
@@ -49,7 +56,9 @@ blockApp(counter: Counter) -> Router = router
 builtApp(counter: Counter) -> Router = router()
   .use(marked)
   .post("/users", (u: Json[NewUser]) -> welcome(counter, u.value))
-  .post("/created", (u: Json[NewUser]) -> Json(User(2, u.value.name), status = 201))
+  .post("/created", (u: Json[NewUser]) -> Created(User(2, u.value.name), Some("/users/2")))
+  .post("/jobs", (u: Json[NewUser]) -> Accepted(User(3, u.value.name)))
+  .put("/stored/:id", (id: long, u: Json[NewUser]) -> stored(id, u.value))
   .post("/orders", (o: Json[Order]) -> Json(o.value))
   .put("/users/:id", (id: long, u: Json[NewUser]) -> Json(User(id, u.value.email)))
   .post("/signups", (u: Json[NewUser]) -> signUp(u.value))
@@ -107,6 +116,17 @@ answers(app: (Counter) -> Router)
     answered(table, "POST", "/created", ada),
     "201 application/json {\"id\":2,\"name\":\"Ada\"} marked=yes",
   )
+  assertEq(table.handle(carrying("POST", "/created", ada)).header("Location"), Some("/users/2"))
+  assertEq(table.handle(carrying("POST", "/created", "")).status, 400)
+  assertEq(
+    answered(table, "POST", "/jobs", ada),
+    "202 application/json {\"id\":3,\"name\":\"Ada\"} marked=yes",
+  )
+  assertEq(
+    answered(table, "PUT", "/stored/101", ada),
+    "201 application/json {\"id\":101,\"name\":\"Ada\"} marked=yes",
+  )
+  assertEq(answered(table, "PUT", "/stored/9", ada), s"$ok {\"id\":9,\"name\":\"Ada\"} marked=yes")
   val order = "{\"customer\":\"c\",\"ship\":{\"street\":\"s\",\"city\":\"t\"},\"stops\":[{\"street\":\"u\",\"city\":\"v\"}],\"counts\":[1,2]}"
   assertEq(answered(table, "POST", "/orders", order), s"$ok $order marked=yes")
   assertEq(
@@ -197,7 +217,7 @@ sameEndpoints()
     e -> s"${e.method} ${e.pattern} ${e.middleware.size}"
   )
   val block = compiled(blockApp(Counter()))
-  assertEq(listing(block).size, 6)
+  assertEq(listing(block).size, 8)
   assertEq(listing(compiled(builtApp(Counter()))), listing(block))
 
 @test(
@@ -211,6 +231,9 @@ throughServer()
     s"${created.status} ${created.header("Content-Type")} ${created.text}",
     "201 Some(application/json) {\"id\":2,\"name\":\"Ada\"}",
   )
+  assertEq(created.header("Location"), Some("/users/2"))
+  assertEq(client.post("/jobs", ada, "application/json").status, 202)
+  assertEq(client.put("/stored/101", ada, "application/json").status, 201)
   assertEq(client.post("/users", ada, "text/plain").status, 415)
   val bad = client.post("/users", "{\"name\": 1, \"email\": \"e\"}", "application/json")
   assertEq(bad.status, 400)
