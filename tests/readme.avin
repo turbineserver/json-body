@@ -3,12 +3,12 @@ module tests
 // The README's examples: the router of a `POST`, a `PUT` beside a path input and a `GET`, answered as
 // the README says; the same route built; the request rules table, row by row; the refusals as the
 // README shows them; defaults and skipped keys; replies, another status, `jsonReply`; and a `Result`
-// with an error of its own status. `NewUser` and `User` are the README's, in `support.avin`; the
+// with an error of its own status; and a route's description. `NewUser` and `User` are the README's, in `support.avin`; the
 // middleware claim is tested in `turbine.avin`.
 import avin.net.http.Response
 import dev.avinlang.json
-import dev.avinlang.json.JsonDecoder
-import dev.turbineserver.json_body.{Json, jsonReply}
+import dev.avinlang.json.{JsonDecoder, JsonSchema}
+import dev.turbineserver.json_body.{Json, jsonReply, replyContent, requestContent}
 import dev.turbineserver.json_body.testing.jsonOf
 import dev.turbineserver.turbine.testing.TestClient
 import dev.turbineserver.turbine.{errorFormat, get, post, put, Reply, router, StatusError}
@@ -160,3 +160,19 @@ readmeResult()
     show(table.handle(carrying("POST", "/signups", "{\"name\": \"root\", \"email\": \"r\"}"))),
     "409 text/plain; charset=utf-8 root is taken\n",
   )
+
+@test("README: a route's body and reply described with the decoder's and the encoder's schema")
+readmeDescribing()
+  val create = readmeApi.endpoints().find(e -> e.method == "POST").get.signature.get
+  val reads = create.body.get.contents(0).value[JsonSchema]().get
+  val writes = create.answers(0).content.get.value[JsonSchema]().get
+  assertEq(create.body.get.contents(0).contentType, "application/json")
+  assertEq(create.answers(0).content.get.contentType, "application/json")
+  assertEq(reads.toJson().render, json.decoderSchema[NewUser]().toJson().render)
+  assertEq(writes.toJson().render, json.encoderSchema[User]().toJson().render)
+  assertEq(reads.closed, false)
+  assertEq(writes.closed, true)
+  assertEq(create.answers.map(a -> a.status), [None])
+  assertEq(create.body.get.contents.length, 1)
+  assertEq(requestContent[NewUser](), create.body.get.contents(0))
+  assertEq(Some(replyContent[User]()), create.answers(0).content)

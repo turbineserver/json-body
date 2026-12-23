@@ -9,7 +9,7 @@ turbine `StatusError` before the handler runs, never a trap, rendered by the rou
 ```hocon
 dependencies {
   turbine { git = "github.com/turbineserver/turbine", version = "0.0.19" }
-  json-body { git = "github.com/turbineserver/json-body", version = "0.0.6" }
+  json-body { git = "github.com/turbineserver/json-body", version = "0.0.7" }
   json { git = "github.com/avin-lang/json", version = "0.0.10" }
 }
 ```
@@ -123,6 +123,33 @@ val signups = router
 A router's middleware wraps a refused body's `415` or `400` as it wraps the handler's reply, and the
 format in scope renders the error before the middleware sees the response.
 
+## Describing routes
+
+`Json[T]` says what it reads and answers to turbine's `Router.endpoints()`, for a program that writes
+a route's documentation or an OpenAPI document. A `Json[T]` input's body is one `Content` of the type
+`application/json`, and a `Json[T]` reply is one `Answer` of that type. Each carries the json
+package's `JsonSchema` of `T`: the decoder's for a body, whose objects may hold keys no field has and
+whose `Option` fields may be absent, and the encoder's for a reply, which writes every field, `None`
+as `null` unless the field is marked `@JsonOmitNone`. The answer has no status, since a reply's `status` is its value's and not its type's.
+
+```avin
+import dev.avinlang.json.JsonSchema
+
+val create = api.endpoints().find(e -> e.method == "POST").get.signature.get
+val reads = create.body.get.contents(0).value[JsonSchema]().get
+val writes = create.answers(0).content.get.value[JsonSchema]().get
+```
+
+`reads.toJson()` is the JSON Schema (draft 2020-12) of a `NewUser` body, and `writes.toJson()` that
+of the `User` answered. Each type is a named definition, so a nested type is referred to and a
+recursive one ends at a reference to itself; a key renamed with `@JsonKey` is under its JSON name.
+`requestContent[T]()` and `replyContent[T]()` are the two `Content`s, for an input or a reply of a
+program's own that reads or answers JSON.
+
+The `415` and `400` a body is refused with are not described: like the `400` of a path parameter
+that does not read, they are errors turbine's description leaves to the reader, as every route
+reading a body may answer them.
+
 ## Testing
 
 The module `dev.turbineserver.json_body.testing` adds the typed side to turbine's `TestClient`; a
@@ -145,4 +172,4 @@ val user = jsonOf[User](response)
 
 `avin test` runs `tests/json_body.avin` (`Json` read and answered on its own), `tests/turbine.avin`
 (compiled route tables in both forms, middleware, and a request through a server),
-`tests/testing.avin` (the testing module) and `tests/readme.avin` (this file's examples).
+`tests/schema.avin` (what `Json` says to `endpoints()`), `tests/testing.avin` (the testing module) and `tests/readme.avin` (this file's examples).

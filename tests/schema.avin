@@ -1,0 +1,224 @@
+module tests
+
+// What `Json` says of itself to `Router.endpoints()`: a body read as `Json[T]` is `application/json`
+// carrying the `JsonSchema` of what `T`'s decoder reads, and a `Json[T]` reply answers
+// `application/json` carrying the `JsonSchema` of what `T`'s encoder writes, with no status. Nested
+// types, a recursive type, `Option` fields, renamed keys, routes with only a body or only a reply, the
+// combinators wrapping a reply, and the schema read back from a `Content` by its type.
+import dev.avinlang.json
+import dev.avinlang.json.{JsonDecoder, JsonEncoder, JsonKey, JsonOmitNone, JsonSchema, SchemaType}
+import dev.turbineserver.json_body.{Json, replyContent, requestContent}
+
+import dev.turbineserver.turbine.{
+  Answer, Content, Endpoint, get, post, put, RequestBody, router, Router
+}
+
+// A type that holds itself.
+data Tree(name: string, children: Vector[Tree]) derives JsonEncoder, JsonDecoder
+
+// A field that may be absent, one written as `null` when `None` and one left out.
+data Profile(
+    name: string,
+    nickname: Option[string],
+    @JsonOmitNone motto: Option[string],
+) derives JsonEncoder, JsonDecoder
+
+// Fields under other keys in JSON.
+data Renamed(
+    @JsonKey("user_name") userName: string,
+    @JsonKey("e-mail") email: string,
+) derives JsonEncoder, JsonDecoder
+
+// The endpoint of `method` and `pattern` in `r`, trapping where there is none.
+endpointOf(r: Router, method: string, pattern: string) -> Endpoint =
+  r.endpoints().find(e -> e.method == method and e.pattern == pattern) match
+    Some(e) -> e
+    None -> fail(s"no endpoint $method $pattern")
+
+// What the endpoint says its handler's body may be, trapping where it reads none.
+bodyOf(e: Endpoint) -> RequestBody = e.signature.get.body match
+  Some(b) -> b
+  None -> fail(s"${e.method} ${e.pattern} reads no body")
+
+// The schema the only content of the endpoint's body carries.
+bodySchema(e: Endpoint) -> JsonSchema
+  val contents = bodyOf(e).contents
+  assertEq(contents.length, 1)
+  contents(0).value[JsonSchema]().get
+
+// The schema the only answer of the endpoint carries.
+replySchema(e: Endpoint) -> JsonSchema
+  val answers = e.signature.get.answers
+  assertEq(answers.length, 1)
+  answers(0).content.get.value[JsonSchema]().get
+
+// The key of each field of the definition `name` in `s`, and whether it is required.
+fieldsOf(s: JsonSchema, name: string) -> Vector[(string, bool)] =
+  s.definition(name).get.variants(0).fields.map(f -> (f.key, f.required))
+
+val described = router
+  post("/users", (u: Json[NewUser]) -> Json(User(1, u.value.name), status = 201))
+  put("/users/:id", (id: long, u: Json[NewUser]) -> Json(User(id, u.value.name)))
+  get("/users/:id", (id: long) -> Json(User(id, "someone")))
+  post("/notes", (u: Json[NewUser]) -> "noted")
+  post("/orders", (o: Json[Order]) -> Json(o.value))
+  post("/trees", (t: Json[Tree]) -> Json(t.value))
+  post("/profiles", (p: Json[Profile]) -> Json(p.value))
+  post("/renamed", (r: Json[Renamed]) -> Json(r.value))
+  get("/maybe/:id", (id: long) -> if id == 0 then None else Some(Json(User(id, "someone"))))
+
+@test(
+  "a route with a `Json` body and a `Json` reply describes both, decoder's and encoder's schema"
+)
+bodyAndReply()
+  val e = endpointOf(described, "POST", "/users")
+  assertEq(
+    e.signature.get.body,
+    Some(
+      RequestBody(
+        false,
+        Vector(Content("application/json").withValue(json.decoderSchema[NewUser]())),
+      )
+    ),
+  )
+  assertEq(
+    e.signature.get.answers,
+    Vector(Answer(None, Some(Content("application/json").withValue(json.encoderSchema[User]())))),
+  )
+  assertEq(bodySchema(e).root, SchemaType.RefType("tests.NewUser"))
+  assertEq(bodySchema(e).closed, false)
+  assertEq(fieldsOf(bodySchema(e), "tests.NewUser"), [("name", true), ("email", true)])
+  assertEq(replySchema(e).root, SchemaType.RefType("tests.User"))
+  assertEq(replySchema(e).closed, true)
+  assertEq(fieldsOf(replySchema(e), "tests.User"), [("id", true), ("name", true)])
+
+@test("the rendered schemas are the json package's JSON Schema documents")
+rendered()
+  val e = endpointOf(described, "POST", "/users")
+  assertEq(bodySchema(e).toJson().render, json.decoderSchema[NewUser]().toJson().render)
+  assertEq(replySchema(e).toJson().render, json.encoderSchema[User]().toJson().render)
+  assertEq(replySchema(e).toJson().render.contains("\"$ref\":\"#/$defs/tests.User\""), true)
+
+@test("the reply's answer has no status, whatever status the handler gives")
+noStatus()
+  assertEq(endpointOf(described, "POST", "/users").signature.get.answers(0).status, None)
+  assertEq(endpointOf(described, "GET", "/users/:id").signature.get.answers(0).status, None)
+
+@test("a body beside a path input is described, and the path input stays a parameter")
+bodyBesidePath()
+  val e = endpointOf(described, "PUT", "/users/:id")
+  assertEq(bodySchema(e), json.decoderSchema[NewUser]())
+  assertEq(replySchema(e), json.encoderSchema[User]())
+  assertEq(e.parameters.map(p -> p.name), ["id"])
+
+@test("a reply-only route has no body and describes its reply")
+replyOnly()
+  val e = endpointOf(described, "GET", "/users/:id")
+  assertEq(e.signature.get.body, None)
+  assertEq(replySchema(e), json.encoderSchema[User]())
+
+@test("an input-only route describes its body and the reply its own type says")
+inputOnly()
+  val e = endpointOf(described, "POST", "/notes")
+  assertEq(bodySchema(e), json.decoderSchema[NewUser]())
+  assertEq(
+    e.signature.get.answers,
+    Vector(Answer(Some(200), Some(Content("text/plain; charset=utf-8")))),
+  )
+
+@test("nested types are definitions of their own, referred to from the outer one")
+nestedSchemas()
+  for s in [
+    bodySchema(endpointOf(described, "POST", "/orders")),
+    replySchema(endpointOf(described, "POST", "/orders")),
+  ]
+    assertEq(s.defs.map(d -> d.name), ["tests.Order", "tests.Address"])
+    val fields = s.definition("tests.Order").get.variants(0).fields
+    assertEq(fields(1).schema, SchemaType.RefType("tests.Address"))
+    assertEq(fields(2).schema, SchemaType.ArrayType(SchemaType.RefType("tests.Address")))
+    assertEq(fields(3).schema, SchemaType.ArrayType(SchemaType.IntType))
+    assertEq(fieldsOf(s, "tests.Address"), [("street", true), ("city", true)])
+
+@test("a recursive type is one definition, ending at a reference to itself")
+recursive()
+  val e = endpointOf(described, "POST", "/trees")
+  for s in [bodySchema(e), replySchema(e)]
+    assertEq(s.defs.map(d -> d.name), ["tests.Tree"])
+    assertEq(s.root, SchemaType.RefType("tests.Tree"))
+    assertEq(
+      s.definition("tests.Tree").get.variants(0).fields(1).schema,
+      SchemaType.ArrayType(SchemaType.RefType("tests.Tree")),
+    )
+
+@test("an `Option` field is not required in a body, as the decoder reads it absent as `None`")
+optionalInBody()
+  val s = bodySchema(endpointOf(described, "POST", "/profiles"))
+  assertEq(fieldsOf(s, "tests.Profile"), [("name", true), ("nickname", false), ("motto", false)])
+  assertEq(
+    s.definition("tests.Profile").get.variants(0).fields(1).schema,
+    SchemaType.NullableType(SchemaType.StringType),
+  )
+
+@test("an `Option` field of a reply is required and nullable, unless it is left out when `None`")
+optionalInReply()
+  val s = replySchema(endpointOf(described, "POST", "/profiles"))
+  assertEq(fieldsOf(s, "tests.Profile"), [("name", true), ("nickname", true), ("motto", false)])
+  val written = replied(Json(Profile("Ada", None, None))).text
+  assertEq(written, "{\"name\":\"Ada\",\"nickname\":null}")
+
+@test("renamed keys appear under their JSON names in both schemas")
+renamedKeys()
+  val e = endpointOf(described, "POST", "/renamed")
+  assertEq(fieldsOf(bodySchema(e), "tests.Renamed"), [("user_name", true), ("e-mail", true)])
+  assertEq(fieldsOf(replySchema(e), "tests.Renamed"), [("user_name", true), ("e-mail", true)])
+  assertEq(bodySchema(e).toJson().render.contains("\"user_name\""), true)
+  assertEq(bodySchema(e).toJson().render.contains("userName"), false)
+
+@test("an `Option` of a `Json` reply describes the reply and the `404` of `None`")
+optionReply()
+  assertEq(
+    endpointOf(described, "GET", "/maybe/:id").signature.get.answers,
+    Vector(Answer(None, Some(replyContent[User]())), Answer(Some(404), None)),
+  )
+
+@test(
+  "a `Result` of a `Json` reply describes the reply, and an error type saying nothing adds nothing"
+)
+resultReply()
+  val app = router
+    post("/signups", (u: Json[NewUser]) -> signUp(u.value))
+  val e = endpointOf(app, "POST", "/signups")
+  assertEq(e.signature.get.answers, Vector(Answer(None, Some(replyContent[User]()))))
+  assertEq(bodySchema(e), json.decoderSchema[NewUser]())
+
+@test("a router built rather than declared by blocks describes the same")
+builtForm()
+  val built = router().post(
+    "/users",
+    (u: Json[NewUser]) -> Json(User(1, u.value.name), status = 201),
+  )
+  val e = endpointOf(built, "POST", "/users")
+  assertEq(e.signature.get.body, endpointOf(described, "POST", "/users").signature.get.body)
+  assertEq(e.signature.get.answers, endpointOf(described, "POST", "/users").signature.get.answers)
+
+@test("the schema round-trips through `Content.value` by its type, and no other type reads it")
+schemaRoundTrip()
+  val schema = json.decoderSchema[Order]()
+  val content = Content("application/json").withValue(schema)
+  assertEq(content.value[JsonSchema](), Some(schema))
+  assertEq(content.value[string](), None)
+  assertEq(requestContent[Order]().value[JsonSchema](), Some(schema))
+  assertEq(requestContent[Order]().contentType, "application/json")
+  assertEq(replyContent[Order]().value[JsonSchema](), Some(json.encoderSchema[Order]()))
+  assertEq(replyContent[Order]().contentType, "application/json")
+  assertEq(bodySchema(endpointOf(described, "POST", "/orders")), schema)
+  assertEq(requestContent[Order]() == replyContent[Order](), false)
+
+@test("describing the routes does not change how they answer")
+stillAnswers()
+  val table = compiled(described)
+  assertEq(
+    show(table.handle(carrying("POST", "/users", "{\"name\": \"Ada\", \"email\": \"a@b\"}"))),
+    "201 application/json {\"id\":1,\"name\":\"Ada\"}",
+  )
+  assertEq(table.handle(carrying("POST", "/users", "{}", Some("text/plain"))).status, 415)
