@@ -17,7 +17,7 @@ data Order(
     customer: string,
     ship: Address,
     stops: Vector[Address],
-    counts: Vector[int]
+    counts: Vector[int],
 ) derives JsonEncoder, JsonDecoder
 
 // A request of `method` for `target` whose body is `text`, of the type `contentType` where one is
@@ -26,7 +26,7 @@ carrying(
     method: string,
     target: string,
     text: string,
-    contentType: Option[string] = Some("application/json")
+    contentType: Option[string] = Some("application/json"),
 ) -> ServerRequest
   val headers = contentType match
     Some(t) -> Vector(("Content-Type", t))
@@ -44,7 +44,10 @@ replied[A: Reply](value: A) -> Response = value.toReply() match
 // An `ErrorFormat` rendering an error as one line, `error <status>: <detail> <method>`, the method
 // being the request's and `-` where there is no request.
 val lineFormat: ErrorFormat = (e, request) ->
-  Response.text(e.status, s"error ${e.status}: ${e.detail} ${request.map(r -> r.method).getOrElse("-")}")
+  Response.text(
+    e.status,
+    s"error ${e.status}: ${e.detail} ${request.map(r -> r.method).getOrElse("-")}",
+  )
 
 // The table `r` compiles to, trapping where it does not compile.
 compiled(r: Router) -> RouteTable = r.compile() match

@@ -22,7 +22,10 @@ testingApp() -> Router = router
   get("/broken", () -> Response.json(200, "{\"id\": "))
   get("/wrong", () -> Response.json(200, "{\"id\": \"x\", \"name\": \"n\"}"))
   get("/missing", () -> Response.json(200, "{\"id\": 1}"))
-  get("/vendor", () -> Response.bytes(200, "{\"id\":2,\"name\":\"v\"}".utf8, "application/vnd.example+json"))
+  get(
+    "/vendor",
+    () -> Response.bytes(200, "{\"id\":2,\"name\":\"v\"}".utf8, "application/vnd.example+json"),
+  )
 
 client() -> TestClient = TestClient(compiled(testingApp()))
 
@@ -34,14 +37,20 @@ refusal(r: Response) -> string = jsonOf[User](r) match
 
 @test("`jsonOf` decodes a JSON response into the type")
 decodes()
-  val response = client().request("POST", "/users").json("{\"name\": \"Ada\", \"email\": \"a@x.org\"}").send()
+  val response = client().request("POST", "/users").json(
+    "{\"name\": \"Ada\", \"email\": \"a@x.org\"}"
+  ).send()
   assertEq(response.status, 201)
   assertEq(jsonOf[User](response), Ok(User(1, "Ada")))
 
 @test("`jsonOf` accepts a `+json` type and a type with parameters")
 decodesJsonTypes()
   assertEq(jsonOf[User](client().get("/vendor")), Ok(User(2, "v")))
-  val parameters = Response.bytes(200, "{\"id\":3,\"name\":\"p\"}".utf8, "Application/JSON; charset=utf-8")
+  val parameters = Response.bytes(
+    200,
+    "{\"id\":3,\"name\":\"p\"}".utf8,
+    "Application/JSON; charset=utf-8",
+  )
   assertEq(jsonOf[User](parameters), Ok(User(3, "p")))
 
 @test("`jsonOf` of a response that is not JSON's type is an `UnsupportedType` naming it")
@@ -50,7 +59,10 @@ wrongContentType()
   val refused = client().post("/users", "{}", "application/json")
   assertEq(refused.status, 400)
   assertEq(refusal(refused), "type text/plain; charset=utf-8")
-  assertEq(refusal(Response(204, "No Content", Vector.empty[(string, string)](), Array.empty[byte]())), "type none")
+  assertEq(
+    refusal(Response(204, "No Content", Vector.empty[(string, string)](), Array.empty[byte]())),
+    "type none",
+  )
 
 @test("`jsonOf` of a body that is empty or is not JSON is `Malformed`, with the place")
 malformedJson()
@@ -84,12 +96,14 @@ sends()
   val response = echoed.request("POST", "/echo").withJson(NewUser("Ada", "a@x.org")).send()
   assertEq(jsonOf[User](response), Ok(User(7, "Ada/a@x.org")))
   val built = client().request("POST", "/users").withJson(NewUser("Bo", "b"))
-  assertEq(built.headers.exists(h -> h.0 == "Content-Type" && h.1 == "application/json"), true)
+  assertEq(built.headers.exists(h -> h.0 == "Content-Type" and h.1 == "application/json"), true)
   assertEq(built.content.length, "{\"name\":\"Bo\",\"email\":\"b\"}".utf8.length)
 
 @test("`withJson` keeps the request's other headers and query")
 keepsRequest()
-  val response = client().request("POST", "/orders").header("X-Trace", "1").query("a", "b").withJson(order).send()
+  val response = client().request(
+    "POST", "/orders"
+  ).header("X-Trace", "1").query("a", "b").withJson(order).send()
   assertEq(jsonOf[Order](response), Ok(order))
 
 @test("a round trip through typed handlers, in-process and through a server")
@@ -98,6 +112,9 @@ roundTrip()
   defer served.close()
   for c in [client(), served]
     assertEq(jsonOf[Order](c.request("POST", "/orders").withJson(order).send()), Ok(order))
-    assertEq(jsonOf[User](c.request("POST", "/users").withJson(NewUser("Ada", "e")).send()), Ok(User(1, "Ada")))
+    assertEq(
+      jsonOf[User](c.request("POST", "/users").withJson(NewUser("Ada", "e")).send()),
+      Ok(User(1, "Ada")),
+    )
     assertEq(c.request("POST", "/users").withJson(Address("s", "t")).send().status, 400)
     assertEq(refusal(c.get("/plain")), "type text/plain; charset=utf-8")

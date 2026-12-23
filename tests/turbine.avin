@@ -63,7 +63,7 @@ answered(
     method: string,
     target: string,
     body: string,
-    contentType: Option[string] = Some("application/json")
+    contentType: Option[string] = Some("application/json"),
 ) -> string
   val r = table.handle(carrying(method, target, body, contentType))
   s"${show(r)} marked=${r.header("X-Marked").getOrElse("no")}"
@@ -77,7 +77,7 @@ answers(app: (Counter) -> Router)
   assertEq(counter.seen.load(), 1)
   assertEq(
     answered(table, "POST", "/users", ada, Some("application/json; charset=utf-8")),
-    s"$ok {\"id\":1,\"name\":\"Ada\"} marked=yes"
+    s"$ok {\"id\":1,\"name\":\"Ada\"} marked=yes",
   )
   assertEq(counter.seen.load(), 2)
   val wrongType = table.handle(carrying("POST", "/users", ada, Some("text/plain")))
@@ -87,36 +87,47 @@ answers(app: (Counter) -> Router)
   assertEq(wrongType.text, "expected application/json, found text/plain\n")
   assertEq(wrongType.header("Content-Type"), Some("text/plain; charset=utf-8"))
   val wrongField = table.handle(carrying("POST", "/users", "{\"name\": 1, \"email\": \"e\"}"))
-  assertEq(wrongField.text.startsWith("invalid JSON body: expected a string, found a number at name ("), true)
   assertEq(
-    table.handle(carrying("POST", "/users", "{\"name\": \"a\"}")).text.startsWith("invalid JSON body: missing field"),
-    true
+    wrongField.text.startsWith("invalid JSON body: expected a string, found a number at name ("),
+    true,
+  )
+  assertEq(
+    table.handle(
+      carrying("POST", "/users", "{\"name\": \"a\"}")
+    ).text.startsWith("invalid JSON body: missing field"),
+    true,
   )
   val empty = table.handle(carrying("POST", "/users", ""))
   assertEq(
     s"${empty.status} ${empty.text.trim} ${empty.header("X-Marked")}",
-    "400 invalid JSON body: the body is empty Some(yes)"
+    "400 invalid JSON body: the body is empty Some(yes)",
   )
   assertEq(counter.seen.load(), 2)
   assertEq(
     answered(table, "POST", "/created", ada),
-    "201 application/json {\"id\":2,\"name\":\"Ada\"} marked=yes"
+    "201 application/json {\"id\":2,\"name\":\"Ada\"} marked=yes",
   )
   val order = "{\"customer\":\"c\",\"ship\":{\"street\":\"s\",\"city\":\"t\"},\"stops\":[{\"street\":\"u\",\"city\":\"v\"}],\"counts\":[1,2]}"
   assertEq(answered(table, "POST", "/orders", order), s"$ok $order marked=yes")
-  assertEq(answered(table, "PUT", "/users/7", ada), s"$ok {\"id\":7,\"name\":\"ada@example.com\"} marked=yes")
+  assertEq(
+    answered(table, "PUT", "/users/7", ada),
+    s"$ok {\"id\":7,\"name\":\"ada@example.com\"} marked=yes",
+  )
   assertEq(table.handle(carrying("PUT", "/users/7", ada, Some("text/plain"))).status, 415)
   assertEq(table.handle(carrying("PUT", "/users/abc", ada)).status, 400)
   assertEq(
     answered(table, "POST", "/signups", ada),
-    "201 application/json {\"id\":5,\"name\":\"Ada\"} marked=yes"
+    "201 application/json {\"id\":5,\"name\":\"Ada\"} marked=yes",
   )
   assertEq(
     answered(table, "POST", "/signups", "{\"name\": \"root\", \"email\": \"r\"}"),
-    "409 text/plain; charset=utf-8 root is taken\n marked=yes"
+    "409 text/plain; charset=utf-8 root is taken\n marked=yes",
   )
   assertEq(table.handle(carrying("POST", "/signups", "{}")).status, 400)
-  assertEq(answered(table, "GET", "/users/3", "", None), s"$ok {\"id\":3,\"name\":\"someone\"} marked=yes")
+  assertEq(
+    answered(table, "GET", "/users/3", "", None),
+    s"$ok {\"id\":3,\"name\":\"someone\"} marked=yes",
+  )
 
 @test("`Json` bodies and replies in a table declared by blocks")
 blockAnswers()
@@ -142,14 +153,22 @@ formattedBuiltApp() -> Router = router()
 formatted(app: Router)
   val table = compiled(app)
   val wrongType = table.handle(carrying("POST", "/users", ada, Some("text/plain")))
-  assertEq(show(wrongType), "415 text/plain; charset=utf-8 error 415: expected application/json, found text/plain POST")
+  assertEq(
+    show(wrongType),
+    "415 text/plain; charset=utf-8 error 415: expected application/json, found text/plain POST",
+  )
   val empty = table.handle(carrying("POST", "/users", ""))
-  assertEq(show(empty), "400 text/plain; charset=utf-8 error 400: invalid JSON body: the body is empty POST")
+  assertEq(
+    show(empty),
+    "400 text/plain; charset=utf-8 error 400: invalid JSON body: the body is empty POST",
+  )
   val wrongField = table.handle(carrying("POST", "/users", "{\"name\": 1, \"email\": \"e\"}"))
   assertEq(wrongField.status, 400)
   assertEq(
-    wrongField.text.startsWith("error 400: invalid JSON body: expected a string, found a number at name ("),
-    true
+    wrongField.text.startsWith(
+      "error 400: invalid JSON body: expected a string, found a number at name ("
+    ),
+    true,
   )
   assertEq(wrongField.text.endsWith(" POST"), true)
   val ok = table.handle(carrying("POST", "/users", ada))
@@ -157,11 +176,11 @@ formatted(app: Router)
   assertEq(ok.header("Content-Type"), Some("application/json"))
   assertEq(
     show(table.handle(carrying("POST", "/signups", ada, Some("application/json")))),
-    "201 application/json {\"id\":5,\"name\":\"Ada\"}"
+    "201 application/json {\"id\":5,\"name\":\"Ada\"}",
   )
   assertEq(
     show(table.handle(carrying("POST", "/signups", "{\"name\": \"root\", \"email\": \"r\"}"))),
-    "409 text/plain; charset=utf-8 root is taken\n"
+    "409 text/plain; charset=utf-8 root is taken\n",
   )
 
 @test("a router's `errorFormat` renders `Json` input errors and leaves `Json` replies as they are")
@@ -174,23 +193,30 @@ formatRendersErrorsBuilt()
 
 @test("the block form and the builder form list the same routes")
 sameEndpoints()
-  val listing = (t: RouteTable) -> t.endpoints.map(e -> s"${e.method} ${e.pattern} ${e.middleware.size}")
+  val listing = (t: RouteTable) -> t.endpoints.map(
+    e -> s"${e.method} ${e.pattern} ${e.middleware.size}"
+  )
   val block = compiled(blockApp(Counter()))
   assertEq(listing(block).size, 6)
   assertEq(listing(compiled(builtApp(Counter()))), listing(block))
 
-@test("through a server: a body decoded and answered, another type refused, a malformed body refused")
+@test(
+  "through a server: a body decoded and answered, another type refused, a malformed body refused"
+)
 throughServer()
   val client = TestClient.served(compiled(blockApp(Counter())))
   defer client.close()
   val created = client.post("/created", ada, "application/json")
   assertEq(
     s"${created.status} ${created.header("Content-Type")} ${created.text}",
-    "201 Some(application/json) {\"id\":2,\"name\":\"Ada\"}"
+    "201 Some(application/json) {\"id\":2,\"name\":\"Ada\"}",
   )
   assertEq(client.post("/users", ada, "text/plain").status, 415)
   val bad = client.post("/users", "{\"name\": 1, \"email\": \"e\"}", "application/json")
   assertEq(bad.status, 400)
-  assertEq(bad.text.startsWith("invalid JSON body: expected a string, found a number at name ("), true)
+  assertEq(
+    bad.text.startsWith("invalid JSON body: expected a string, found a number at name ("),
+    true,
+  )
   val updated = client.put("/users/9", ada, "application/json")
   assertEq(updated.text, "{\"id\":9,\"name\":\"ada@example.com\"}")

@@ -22,5 +22,5 @@ impl TestRequest
 // decoder's error with the path to the value at fault.
 jsonOf[T: JsonDecoder](response: Response) -> Result[T, BodyError]
   val contentType = response.header("Content-Type")
-  if !contentType.exists(t -> isJsonType(t)) then return Err(UnsupportedType(contentType))
+  if not contentType.exists(t -> isJsonType(t)) then return Err(UnsupportedType(contentType))
   json.decode[T](response.body).mapErr(e -> Malformed(e))
