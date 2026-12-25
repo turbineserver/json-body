@@ -329,8 +329,8 @@ rangedFieldDescribed()
 
 // TODO: un-ignore when json's schema gives a ranged field its type's bounds
 @test(
-  "a field of a ranged type is described with its range as `minimum` and `maximum`",
-  ignore: "json 0.0.13's SchemaType has no bounds of a ranged type: a ranged int field is described as any int",
+    "a field of a ranged type is described with its range as `minimum` and `maximum`",
+    ignore: "json 0.0.13's SchemaType has no bounds of a ranged type: a ranged int field is described as any int",
 )
 rangedFieldBounds()
   val books = bodySchema(endpointOf(typedRefusals, "POST", "/books"))

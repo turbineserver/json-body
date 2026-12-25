@@ -176,9 +176,7 @@ typedApp(counter: Counter) -> Router = router
   post("/books", (b: Json[Book]) -> shelved(counter, b.value))
   post("/spans", (s: Json[Span]) -> spanned(counter, s.value))
 
-@test(
-  "a body its type refuses, by a field's range or rule or by an invariant, is a `400` before the handler, never a `500`"
-)
+@test("a body its type refuses, by a field's range or rule or by an invariant, is a `400` before the handler, never a `500`")
 refusedByItsType()
   val counter = Counter()
   val table = compiled(typedApp(counter))
@@ -191,16 +189,18 @@ refusedByItsType()
     "400 text/plain; charset=utf-8 error 400: invalid JSON body: 0 is out of range for Pages (1..5000) at pages (line 1, column 22) POST marked=yes",
   )
   assertEq(
-    answered(table, "POST", "/books", "{\"title\":\"t\",\"pages\":1,\"copies\":1}").startsWith(
-      "400 text/plain; charset=utf-8 error 400: invalid JSON body: 1 is not an Even"
-    ),
+    answered(table, "POST", "/books", "{\"title\":\"t\",\"pages\":1,\"copies\":1}")
+      .startsWith("400 text/plain; charset=utf-8 error 400: invalid JSON body: 1 is not an Even"),
     true,
   )
   assertEq(
     answered(table, "POST", "/spans", "{\"lo\":3,\"hi\":2}"),
     "400 text/plain; charset=utf-8 error 400: invalid JSON body: invariant of Span failed: `lo <= hi`; `lo` was 3, `hi` was 2 (line 1, column 15) POST marked=yes",
   )
-  assertEq(answered(table, "POST", "/spans", "{\"lo\":1,\"hi\":3}"), "200 application/json {\"lo\":1,\"hi\":3} marked=yes")
+  assertEq(
+    answered(table, "POST", "/spans", "{\"lo\":1,\"hi\":3}"),
+    "200 application/json {\"lo\":1,\"hi\":3} marked=yes",
+  )
   assertEq(counter.seen.load(), 2)
 
 // The app with every error rendered by `lineFormat`, declared by blocks and built.
