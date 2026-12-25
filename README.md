@@ -8,8 +8,8 @@ turbine `StatusError` before the handler runs, never a trap, rendered by the rou
 
 ```hocon
 dependencies {
-  turbine { git = "github.com/turbineserver/turbine", version = "0.0.24" }
-  json-body { git = "github.com/turbineserver/json-body", version = "0.0.9" }
+  turbine { git = "github.com/turbineserver/turbine", version = "0.0.26" }
+  json-body { git = "github.com/turbineserver/json-body", version = "0.0.10" }
   json { git = "github.com/avin-lang/json", version = "0.0.11" }
 }
 ```
