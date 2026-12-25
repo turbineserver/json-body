@@ -20,6 +20,20 @@ data Order(
     counts: Vector[int],
 ) derives JsonEncoder, JsonDecoder
 
+// A count of pages, a ranged type, and an even number, a predicate type.
+type Pages = int within 1..5000
+type Even = int where self rem 2 == 0
+
+// A value with a field of a ranged type and one of a predicate type.
+data Book(title: string, pages: Pages, copies: Even = 2) derives JsonEncoder, JsonDecoder
+
+// A value whose type has an invariant over its fields.
+data Span(lo: int, hi: int) derives JsonEncoder, JsonDecoder
+  invariant lo <= hi
+
+// A value holding the two above, for the path to a refused value inside it.
+data Shelf(books: Vector[Book], span: Option[Span] = None) derives JsonEncoder, JsonDecoder
+
 // A request of `method` for `target` whose body is `text`, of the type `contentType` where one is
 // given.
 carrying(

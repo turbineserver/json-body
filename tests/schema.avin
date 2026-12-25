@@ -306,3 +306,37 @@ integerAndFormats()
     assertEq(rendered.contains("\"total\":{\"type\":\"integer\"}"), true)
     assertEq(rendered.contains("\"due\":{\"type\":\"string\",\"format\":\"date\"}"), true)
     assertEq(rendered.contains("\"id\":{\"type\":\"string\",\"format\":\"uuid\"}"), true)
+
+// The app describing a body with a ranged field, a predicate field and an invariant.
+val typedRefusals = router
+  post("/books", (b: Json[Book]) -> Json(b.value))
+  post("/spans", (s: Json[Span]) -> Json(s.value))
+
+@test("a field of a ranged or predicate type is described as its root's value, under its key")
+rangedFieldDescribed()
+  val books = bodySchema(endpointOf(typedRefusals, "POST", "/books"))
+  assertEq(fieldsOf(books, "tests.Book"), [("title", true), ("pages", true), ("copies", false)])
+  val rendered = books.toJson().render
+  assertEq(rendered.contains("\"pages\":{\"type\":\"integer\""), true)
+  assertEq(rendered.contains("\"copies\":{\"type\":\"integer\""), true)
+  // As the README says: the root's schema, without the range or the rule.
+  assertEq(
+    books.definition("tests.Book").get.variants(0).fields.map(f -> f.schema),
+    [SchemaType.StringType, SchemaType.IntType, SchemaType.IntType],
+  )
+  val spans = bodySchema(endpointOf(typedRefusals, "POST", "/spans"))
+  assertEq(fieldsOf(spans, "tests.Span"), [("lo", true), ("hi", true)])
+
+// TODO: un-ignore when json's schema gives a ranged field its type's bounds
+@test(
+  "a field of a ranged type is described with its range as `minimum` and `maximum`",
+  ignore: "json 0.0.13's SchemaType has no bounds of a ranged type: a ranged int field is described as any int",
+)
+rangedFieldBounds()
+  val books = bodySchema(endpointOf(typedRefusals, "POST", "/books"))
+  assertEq(
+    books.toJson().render.contains(
+      "\"pages\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":5000}"
+    ),
+    true,
+  )

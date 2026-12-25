@@ -225,6 +225,66 @@ readThenAnswered()
     readAs[Json[Address]](carrying("POST", "/", "{\"street\": \"s\", \"city\": \"t\"}")).ok.get
   assertEq(show(replied(read)), "200 application/json {\"street\":\"s\",\"city\":\"t\"}")
 
+// The refusal of `body`, read as an `A`: its status and detail.
+refusedFor[A: JsonDecoder](body: string) -> string =
+  readAs[Json[A]](carrying("POST", "/", body)) match
+    Ok(a) -> fail(s"read as ${a.value}")
+    Err(error) -> s"${error.status} ${error.detail}"
+
+@test("a field of a ranged type reads at both ends of its range")
+rangedFieldInRange()
+  val read = (body: string) ->
+    readAs[Json[Book]](carrying("POST", "/", body)).ok.map(b -> b.value)
+  assertEq(read("{\"title\":\"t\",\"pages\":1}"), Some(Book("t", 1, 2)))
+  assertEq(read("{\"title\":\"t\",\"pages\":5000,\"copies\":-4}"), Some(Book("t", 5000, -4)))
+
+@test("a field of a ranged type outside its range is answered `400` naming the field and the range")
+rangedFieldOutOfRange()
+  assertEq(
+    refusedFor[Book]("{\"title\":\"t\",\"pages\":0}"),
+    "400 invalid JSON body: 0 is out of range for Pages (1..5000) at pages (line 1, column 22)",
+  )
+  assertEq(
+    refusedFor[Book]("{\"title\":\"t\",\"pages\":5001}"),
+    "400 invalid JSON body: 5001 is out of range for Pages (1..5000) at pages (line 1, column 22)",
+  )
+  // A value the field's root refuses is still the root's error.
+  assertEq(
+    refusedFor[Book]("{\"title\":\"t\",\"pages\":\"9\"}"),
+    "400 invalid JSON body: expected a number, found a string at pages (line 1, column 22)",
+  )
+
+@test("a field of a predicate type its value fails is answered `400` naming the field and the rule")
+predicateFieldRefused()
+  assertEq(
+    refusedFor[Book]("{\"title\":\"t\",\"pages\":1,\"copies\":3}"),
+    "400 invalid JSON body: 3 is not an Even (self rem 2 == 0) at copies (line 1, column 33)",
+  )
+
+@test("a body breaking an invariant of its type is answered `400` with the invariant, at the object's end")
+invariantBroken()
+  assertEq(
+    readAs[Json[Span]](carrying("POST", "/", "{\"lo\":2,\"hi\":2}")).ok.map(s -> s.value),
+    Some(Span(2, 2)),
+  )
+  assertEq(
+    refusedFor[Span]("{\"lo\":3,\"hi\":2}"),
+    "400 invalid JSON body: invariant of Span failed: `lo <= hi`; `lo` was 3, `hi` was 2 (line 1, column 15)",
+  )
+
+@test("a refused value inside a body names its path through arrays and options")
+refusedValuePaths()
+  assertEq(
+    refusedFor[Shelf]("{\"books\":[{\"title\":\"t\",\"pages\":1},{\"title\":\"u\",\"pages\":0}]}")
+      .contains("0 is out of range for Pages (1..5000) at books[1].pages ("),
+    true,
+  )
+  assertEq(
+    refusedFor[Shelf]("{\"books\":[],\"span\":{\"lo\":3,\"hi\":2}}")
+      .contains("invariant of Span failed: `lo <= hi`; `lo` was 3, `hi` was 2 at span ("),
+    true,
+  )
+
 // A partial update: each field may be absent, `null` or a value.
 data Patch(title: Option[Option[string]]) derives JsonEncoder, JsonDecoder
 

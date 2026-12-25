@@ -2,7 +2,7 @@ module tests
 
 // The README's examples: the router of a `POST`, a `PUT` beside a path input and a `GET`, answered as
 // the README says; the same route built; the request rules table, row by row; the refusals as the
-// README shows them; defaults and skipped keys; the replies table, row by row, a status the value
+// README shows them, those of a value its type refuses too; defaults and skipped keys; the replies table, row by row, a status the value
 // chooses, a status of a program's own, `jsonReply`; a `Result` with an error of its own status; and
 // a route's description. `NewUser` and `User` are the README's, in `support.avin`; the middleware
 // claim is tested in `turbine.avin`.
@@ -110,6 +110,29 @@ val readmeFormattedApp = router
   errorFormat((e, _) ->
     Response.json(e.status, json.Json.obj(("error", json.Json.str(e.detail))).render))
   post("/users", (u: Json[NewUser]) -> Created(User(1, u.value.name)))
+
+// The README's `NewBook`; its `Pages` and `Span` are in `support.avin`.
+data NewBook(title: string, pages: Pages) derives JsonDecoder
+
+val readmeLibrary = router
+  post("/books", (b: Json[NewBook]) -> Created(User(1, b.value.title)))
+  post("/spans", (s: Json[Span]) -> s"${s.value.lo} to ${s.value.hi}")
+
+@test("README: a value its type refuses is a `400` with the reason, as shown, never reaching the handler")
+readmeRefusedByType()
+  val table = compiled(readmeLibrary)
+  val book = table.handle(carrying("POST", "/books", "{\"title\":\"t\",\"pages\":0}"))
+  assertEq(
+    s"${book.status} ${book.text}",
+    "400 invalid JSON body: 0 is out of range for Pages (1..5000) at pages (line 1, column 22)\n",
+  )
+  val span = table.handle(carrying("POST", "/spans", "{\"lo\":3,\"hi\":2}"))
+  assertEq(
+    s"${span.status} ${span.text}",
+    "400 invalid JSON body: invariant of Span failed: `lo <= hi`; `lo` was 3, `hi` was 2 (line 1, column 15)\n",
+  )
+  assertEq(table.handle(carrying("POST", "/books", "{\"title\":\"t\",\"pages\":9}")).status, 201)
+  assertEq(table.handle(carrying("POST", "/spans", "{\"lo\":2,\"hi\":3}")).text.trim, "2 to 3")
 
 @test("README: the refusals as shown")
 readmeRefusals()
