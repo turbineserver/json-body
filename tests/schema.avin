@@ -77,7 +77,9 @@ val described = router
   post("/renamed", (r: Json[Renamed]) -> Json(r.value))
   get("/maybe/:id", (id: long) -> if id == 0 then None else Some(Json(User(id, "someone"))))
 
-@test("a route with a `Json` body and a `Json` reply describes both, decoder's and encoder's schema")
+@test(
+  "a route with a `Json` body and a `Json` reply describes both, decoder's and encoder's schema"
+)
 bodyAndReply()
   val e = endpointOf(described, "POST", "/users")
   assertEq(
@@ -227,7 +229,9 @@ optionCreated()
     Vector(Answer(Some(201), Some(replyContent[User]())), Answer(Some(404), None)),
   )
 
-@test("a `Result` of a `Created` reply describes `201`, and an error type saying nothing adds nothing")
+@test(
+  "a `Result` of a `Created` reply describes `201`, and an error type saying nothing adds nothing"
+)
 resultReply()
   val app = router
     post("/signups", (u: Json[NewUser]) -> signUp(u.value))

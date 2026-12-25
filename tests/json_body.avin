@@ -104,7 +104,8 @@ malformed()
   assertEq(error.detail.startsWith("invalid JSON body: "), true)
   assertEq(error.detail.contains("(line 2, column "), true)
   assertEq(
-    refused("{\"name\": \"a\", \"email\": \"b\"").startsWith("400 invalid JSON body: unexpected end of text"),
+    refused("{\"name\": \"a\", \"email\": \"b\"")
+      .startsWith("400 invalid JSON body: unexpected end of text"),
     true,
   )
   assertEq(
@@ -115,7 +116,8 @@ malformed()
 @test("a field of the wrong type is answered `400` naming its path")
 wrongFieldType()
   assertEq(
-    refused("{\"name\": 1, \"email\": \"b\"}").startsWith("400 invalid JSON body: expected a string, found a number at name ("),
+    refused("{\"name\": 1, \"email\": \"b\"}")
+      .startsWith("400 invalid JSON body: expected a string, found a number at name ("),
     true,
   )
 
@@ -234,7 +236,9 @@ patchBody()
   assertEq(read("{\"title\": null}"), Some(Patch(Some(None))))
   assertEq(read("{\"title\": \"t\"}"), Some(Patch(Some(Some("t")))))
 
-@test("an `Option[Option[A]]` field of a reply is left out when `None` and `null` when `Some(None)`")
+@test(
+  "an `Option[Option[A]]` field of a reply is left out when `None` and `null` when `Some(None)`"
+)
 patchReply()
   assertEq(replied(Json(Patch(None))).text, "{}")
   assertEq(replied(Json(Patch(Some(None)))).text, "{\"title\":null}")

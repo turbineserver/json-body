@@ -84,9 +84,10 @@ readmeRules()
   val wrongType = table.handle(carrying("POST", "/users", "{\"name\": 1, \"email\": \"e\"}"))
   assertEq(wrongType.text.contains(" at name ("), true)
   assertEq(
-    table.handle(carrying(
-      "POST", "/users", "{\"name\": \"a\"}"
-    )).text.startsWith("invalid JSON body: missing field"),
+    table
+      .handle(carrying("POST", "/users", "{\"name\": \"a\"}"))
+      .text
+      .startsWith("invalid JSON body: missing field"),
     true,
   )
   assertEq(table.handle(carrying("POST", "/users", "[]")).status, 400)

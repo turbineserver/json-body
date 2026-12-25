@@ -97,9 +97,12 @@ sends()
 
 @test("`withJson` keeps the request's other headers and query")
 keepsRequest()
-  val response = client().request(
-    "POST", "/orders"
-  ).header("X-Trace", "1").query("a", "b").withJson(order).send()
+  val response = client()
+    .request("POST", "/orders")
+    .header("X-Trace", "1")
+    .query("a", "b")
+    .withJson(order)
+    .send()
   assertEq(jsonOf[Order](response), Ok(order))
 
 @test("a round trip through typed handlers, in-process and through a server")
@@ -115,7 +118,9 @@ roundTrip()
     assertEq(c.request("POST", "/users").withJson(Address("s", "t")).send().status, 400)
     assertEq(refusal(c.get("/plain")), "type text/plain; charset=utf-8")
 
-@test("a body past `maxBodyBytes` is a `413` in the root's error format, the server's reason its detail")
+@test(
+  "a body past `maxBodyBytes` is a `413` in the root's error format, the server's reason its detail"
+)
 tooLargeInTheRootFormat()
   val app = router
     errorFormat(lineFormat)
